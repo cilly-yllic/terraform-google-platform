@@ -25,6 +25,10 @@ variable "services" {
         deletion_protection = optional (default false、同様に instance 一貫性必須)
         location           = optional (default はその service の location を採用、
                              同 instance_id 内で一貫性必須)
+        maintenance_window = optional (default null = Google が決めた時刻。同様に instance 一貫性必須)
+          day              = 必須 (1 = 月曜 〜 7 = 日曜、UTC)
+          hour             = 必須 (0〜23、UTC)
+          update_track     = optional ("canary" | "stable" | "week5"。省略時は API の既定)
   EOT
   type = list(object({
     service_id = string
@@ -36,9 +40,27 @@ variable "services" {
       database_version    = optional(string, "POSTGRES_15")
       deletion_protection = optional(bool, false)
       location            = optional(string, "")
+      maintenance_window = optional(object({
+        day          = number
+        hour         = number
+        update_track = optional(string)
+      }))
     })
   }))
   default = []
+
+  validation {
+    condition = alltrue([
+      # day・hour は明示の null もここで止める (null のまま floor に渡すと検査の文言でなく評価の誤りになる)
+      for w in [for s in var.services : s.cloud_sql.maintenance_window if s.cloud_sql.maintenance_window != null] : (
+        w.day == null || w.hour == null ? false : (
+          w.day == floor(w.day) && w.day >= 1 && w.day <= 7 &&
+          w.hour == floor(w.hour) && w.hour >= 0 && w.hour <= 23
+        )
+      ) && (w.update_track == null ? true : contains(["canary", "stable", "week5"], w.update_track))
+    ])
+    error_message = "data_connect: cloud_sql.maintenance_window needs an integer day (1 = Monday .. 7 = Sunday, UTC) and hour (0..23, UTC); update_track must be \"canary\", \"stable\" or \"week5\" when set."
+  }
 }
 
 variable "sql_users" {

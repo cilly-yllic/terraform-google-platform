@@ -407,12 +407,28 @@ List of Data Connect services (1 project に複数 service)。各 service は Gr
 | `database_version` | `string` | `"POSTGRES_15"` | PostgreSQL version (同様に一致必須) |
 | `deletion_protection` | `bool` | `false` | Destroy protection (同様に一致必須) |
 | `location` | `string` | `service.location` 流用 | Cloud SQL Instance region (同 instance_id 内で一致必須) |
+| `maintenance_window` | `object` | `null` | メンテナンスの時間帯 `{ day, hour, update_track }`。**UTC**。`day` は 1 (月) 〜 7 (日)、`hour` は 0〜23、`update_track` は任意で `canary` / `stable` / `week5`。省略時は Google が決めた時刻 (同 instance_id 内で一致必須。省略と指定の混在も不一致) |
 
 #### 共有 instance の挙動
 
 複数 service が同じ `instance_id` を指定すると、module 内部で **deduplicate** されて Cloud SQL Instance が 1 つだけ作成される (コスト最適化、月数千円〜の節約)。
 
-一貫性 validation: 同 `instance_id` を持つ entries 間で `tier` / `database_version` / `deletion_protection` / `location` が全て一致する必要あり (不一致は plan-time precondition error)。
+一貫性 validation: 同 `instance_id` を持つ entries 間で `tier` / `database_version` / `deletion_protection` / `location` / `maintenance_window` が全て一致する必要あり (不一致は plan-time precondition error)。
+
+#### メンテナンスの時間帯
+
+Cloud SQL は定期メンテナンスで再起動する (数分の停止)。`maintenance_window` を書くと、その時刻 (UTC) に寄せられる。利用の少ない時間帯を UTC に直して書く:
+
+```yaml
+cloud_sql:
+  instance_id: shared-fdc
+  database: main
+  maintenance_window:
+    day: 7      # 日曜 (UTC)
+    hour: 3     # 03:00 UTC
+```
+
+dispatch Action は形と値の範囲を workspace を変える前に確かめる (未知の key・範囲外・小数・`update_track` の打ち間違いで止まる)。v2.3.0 より前の module はこの項目を黙って捨てるので、module の版が v2.2.x 以前しか許さないと明確に分かるときも止まり、`~> 2.0` などの範囲には `>= 2.3.0` を足す。後から消しても instance の時間帯が消えるとは限らないので、変えるときは別の値を書く。
 
 <details><summary>Ja</summary>
 

@@ -4,6 +4,8 @@ import {
   pickLatestSemver,
   resolveModuleVersion,
   assertModuleVersionSupportsTemplate,
+  MIN_MAINTENANCE_WINDOW_MODULE_VERSION,
+  moduleVersionForSettings,
 } from "./index.js";
 
 describe("compareSemver", () => {
@@ -122,4 +124,43 @@ describe("assertModuleVersionSupportsTemplate", () => {
       expect(() => assertModuleVersionSupportsTemplate(c)).not.toThrow();
     },
   );
+});
+
+describe("assertModuleVersionSupportsTemplate (maintenance_window: 2.3.0)", () => {
+  it.each(["2.2.0", "~> 2.2.0", "< 2.3.0", "2.2"])("rejects %s", (c) => {
+    expect(() =>
+      assertModuleVersionSupportsTemplate(c, MIN_MAINTENANCE_WINDOW_MODULE_VERSION, "maintenance_window is set"),
+    ).toThrow(/requires 2\.3\.0 or later \(maintenance_window is set\)\. Use e\.g\. "~> 2\.3"/);
+  });
+
+  it.each(["~> 2.0", "~> 2.3", "2.3.0", "~> 2.3.0", ">= 2.0.0"])("accepts %s", (c) => {
+    expect(() => assertModuleVersionSupportsTemplate(c, MIN_MAINTENANCE_WINDOW_MODULE_VERSION)).not.toThrow();
+  });
+});
+
+describe("moduleVersionForSettings", () => {
+  it("returns the version unchanged when maintenance_window is not used", () => {
+    expect(moduleVersionForSettings("2.2.0", false)).toBe("2.2.0");
+    expect(moduleVersionForSettings("~> 2.0", false)).toBe("~> 2.0");
+  });
+
+  it("rejects an auto-resolved or pinned exact version older than 2.3.0", () => {
+    expect(() => moduleVersionForSettings("2.2.0", true)).toThrow(/requires 2\.3\.0 or later/);
+    expect(() => moduleVersionForSettings("2.2.9-rc.1", true)).toThrow(/requires 2\.3\.0 or later/);
+  });
+
+  it("keeps an exact version of 2.3.0 or later (including pre-releases)", () => {
+    expect(moduleVersionForSettings("2.3.0", true)).toBe("2.3.0");
+    expect(moduleVersionForSettings("2.3.0-rc.1", true)).toBe("2.3.0-rc.1");
+    expect(moduleVersionForSettings("=2.4.1", true)).toBe("=2.4.1");
+  });
+
+  it("adds a >= 2.3.0 floor to a range so 2.2.x is never selected", () => {
+    expect(moduleVersionForSettings("~> 2.0", true)).toBe("~> 2.0, >= 2.3.0");
+    expect(moduleVersionForSettings(">= 2.0.0", true)).toBe(">= 2.0.0, >= 2.3.0");
+  });
+
+  it("rejects a range that only allows versions older than 2.3.0", () => {
+    expect(() => moduleVersionForSettings("~> 2.2.0", true)).toThrow(/requires 2\.3\.0 or later/);
+  });
 });
