@@ -176,7 +176,7 @@ dispatch Action は、知っている key だけを terraform に渡す。Action
 
 ---
 
-## v2.3.0 (unreleased)
+## v2.3.0 (2026-12-04)
 
 ### Features
 - `data_connect[].cloud_sql.maintenance_window`: Cloud SQL maintenance window `{ day, hour, update_track }` (UTC; `day` 1 = Monday .. 7 = Sunday, `hour` 0..23, `update_track` optional `canary` / `stable` / `week5`). Omitted → no `maintenance_window` block (Google picks the time). Services sharing an `instance_id` must set the same value (omitting it on some and setting it on others is a plan-time precondition error). See [variables-reference.md](./variables-reference.md).
