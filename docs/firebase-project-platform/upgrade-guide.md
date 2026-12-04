@@ -176,6 +176,35 @@ dispatch Action は、知っている key だけを terraform に渡す。Action
 
 ---
 
+## v2.3.0 (unreleased)
+
+### Features
+- `data_connect[].cloud_sql.maintenance_window`: Cloud SQL maintenance window `{ day, hour, update_track }` (UTC; `day` 1 = Monday .. 7 = Sunday, `hour` 0..23, `update_track` optional `canary` / `stable` / `week5`). Omitted → no `maintenance_window` block (Google picks the time). Services sharing an `instance_id` must set the same value (omitting it on some and setting it on others is a plan-time precondition error). See [variables-reference.md](./variables-reference.md).
+- Output `data_connect_cloud_sql_instances` gains `maintenance_window` (`null` when omitted).
+
+### GitHub Actions
+- `dispatch-firebase-platform` checks `maintenance_window` before it changes the workspace (unknown key, non-integer or out-of-range `day` / `hour`, unknown `update_track`). When it is set, the Action stops if the module version (pinned or auto-resolved) clearly allows only versions older than v2.3.0, and adds `>= 2.3.0` to a range constraint such as `"~> 2.0"` so an older module (which drops the field without an error) is never selected.
+- `dispatch-firebase-platform` now validates the settings before it upserts the workspace, so a rejected env leaves its workspace, tags and notifications untouched.
+
+### Upgrade notes
+- Opt-in. Omitting `maintenance_window` produces no resource diff (the `data_connect_cloud_sql_instances` output only gains `maintenance_window = null`).
+- Removing `maintenance_window` later stops managing it but does not necessarily clear the window on the instance. Set a new value instead, and check with `gcloud sql instances describe`.
+- Use the Action and module v2.3.0 or later together (`"~> 2.0"` / `"~> 2.3"` resolve to it).
+
+<details><summary>Ja</summary>
+
+- `data_connect[].cloud_sql.maintenance_window`: Cloud SQL のメンテナンスの時間帯 `{ day, hour, update_track }`（UTC。`day` は 1 = 月曜 〜 7 = 日曜、`hour` は 0〜23、`update_track` は任意で `canary` / `stable` / `week5`）。省略時は block を出さない（Google が決めた時刻）。同じ `instance_id` を共有する service は同じ値にする（一部だけ書くのも plan 時の precondition error）。[variables-reference.md](./variables-reference.md) 参照。
+- output `data_connect_cloud_sql_instances` に `maintenance_window` を追加（省略時は `null`）。
+- `dispatch-firebase-platform` は workspace を変える前に `maintenance_window` を確かめる（未知の key・整数でない / 範囲外の `day` / `hour`・未知の `update_track`）。書いているときは、module の版（固定・自動解決のどちらも）が v2.3.0 より前しか許さないと明確に分かれば止まり、`"~> 2.0"` などの範囲には `>= 2.3.0` を足す（古い module は黙って捨てるので選ばせない）。
+- `dispatch-firebase-platform` は workspace を upsert する前に設定を確かめるようになった。止まった env の workspace・tag・通知は変わらない。
+- opt-in。書かなければ資源の差分は出ない（output `data_connect_cloud_sql_instances` に `maintenance_window = null` が増えるだけ）。
+- 後から `maintenance_window` を消しても管理をやめるだけで、instance の時間帯が消えるとは限らない。別の値を書いて変え、`gcloud sql instances describe` で確かめる。
+- Action と module は v2.3.0 以降を揃えて使う（`"~> 2.0"` / `"~> 2.3"` なら解決される）。
+
+</details>
+
+---
+
 ## v2.2.0 (2026-11-04)
 
 ### Features

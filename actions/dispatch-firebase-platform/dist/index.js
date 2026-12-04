@@ -50895,6 +50895,7 @@ function validateDataConnectEntry(index, entry) {
     if (typeof cs.database !== "string" || cs.database === "") {
         throw new Error(`data_connect[${index}] (service_id="${serviceId}"): 'cloud_sql.database' is required and must be a non-empty string`);
     }
+    validateMaintenanceWindow(`data_connect[${index}].cloud_sql.maintenance_window (service_id="${serviceId}")`, cs.maintenance_window);
     // BUILT_IN Cloud SQL users (password ログイン用)。IAM 非連動なので name+password
     // だけを持つ。placeholder 展開は既に済んでいる前提で、未解決 (`${...}` 残り) を
     // fail-fast する (= cloud_sql_secrets の渡し忘れ / typo を平文 password 化しない)。
@@ -50920,6 +50921,43 @@ function validateDataConnectEntry(index, entry) {
             }
         }
     }
+}
+// Cloud SQL のメンテナンスの時間帯 ({ day, hour, update_track })。terraform の object 変換は未知の
+// 属性を黙って捨てるので (例 weekday)、形と値の範囲を Action でも確かめ、run を作る前に止める。
+const MAINTENANCE_WINDOW_KEYS = ["day", "hour", "update_track"];
+const MAINTENANCE_WINDOW_UPDATE_TRACKS = ["canary", "stable", "week5"];
+function validateMaintenanceWindow(at, val) {
+    if (val === undefined || val === null)
+        return;
+    if (!dispatch_isPlainObject(val)) {
+        throw new Error(`${at} must be an object { day, hour, update_track } (got ${JSON.stringify(val)}). Omit the key to let Google pick the time.`);
+    }
+    rejectUnknownKeys(at, val, MAINTENANCE_WINDOW_KEYS);
+    const intIn = (v, min, max) => typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+    if (!intIn(val.day, 1, 7)) {
+        throw new Error(`${at}.day must be an integer 1 (Monday) .. 7 (Sunday), in UTC (got ${JSON.stringify(val.day)})`);
+    }
+    if (!intIn(val.hour, 0, 23)) {
+        throw new Error(`${at}.hour must be an integer 0 .. 23, in UTC (got ${JSON.stringify(val.hour)})`);
+    }
+    const track = val.update_track;
+    if (track !== undefined &&
+        track !== null &&
+        !(typeof track === "string" && MAINTENANCE_WINDOW_UPDATE_TRACKS.includes(track))) {
+        throw new Error(`${at}.update_track must be one of ${MAINTENANCE_WINDOW_UPDATE_TRACKS.join(", ")} (got ${JSON.stringify(track)})`);
+    }
+}
+/** data_connect のどれかの entry が cloud_sql.maintenance_window を持つか (v2.3.0 より前の module は黙って捨てる) */
+function usesCloudSqlMaintenanceWindow(firebasePlatform) {
+    const dc = firebasePlatform["data_connect"];
+    if (!Array.isArray(dc))
+        return false;
+    return dc.some((s) => {
+        if (!dispatch_isPlainObject(s) || !dispatch_isPlainObject(s.cloud_sql))
+            return false;
+        const w = s.cloud_sql.maintenance_window;
+        return w !== undefined && w !== null;
+    });
 }
 function validateAppEntry(index, entry) {
     const name = entry.name;
@@ -51770,6 +51808,26 @@ function compareDotIdentifiers(a, b) {
 // v2.1.0 で iam_bindings、v2.2.0 で monitoring を常に module に渡すようになった (それより前の module は
 // "Unsupported argument" で失敗する)。
 const MIN_TEMPLATE_MODULE_VERSION = "2.2.0";
+// data_connect[].cloud_sql.maintenance_window を扱う module の最低版。これより前の module は
+// エラーにせず捨てる (時間帯が入らないまま apply が成功する) ので、使うときだけ求める。
+const MIN_MAINTENANCE_WINDOW_MODULE_VERSION = "2.3.0";
+/**
+ * env の設定に合わせた module の版の制約 (root module の version に書く)。maintenance_window を使う env では、
+ * v2.3.0 より前しか許さないと分かる制約 (自動で解決した厳密な版を含む) を止め、制約に `>= 2.3.0` を足す
+ * (`~> 2.0` などの範囲でも 2.2.x が選ばれない。満たせなければ terraform init が止まり、黙って捨てない)。
+ */
+function moduleVersionForSettings(resolved, usesMaintenanceWindow) {
+    if (!usesMaintenanceWindow)
+        return resolved;
+    assertModuleVersionSupportsTemplate(resolved, MIN_MAINTENANCE_WINDOW_MODULE_VERSION, "data_connect[].cloud_sql.maintenance_window is set, and older modules drop it without an error");
+    // 厳密な版 (自動で解決した版・`2.3.0`・`=2.3.0-rc.1`) は上の確かめで足りる。下限を足すと pre-release を満たせなくなる。
+    // pre-release は既存の確かめと同じく本体の版で比べる (2.3.0-rc.N は maintenance_window を入れた後の版として通す)。
+    // `<= 2.3.0, != 2.3.0` のように節を合わせると 2.3.0 以上を許さない制約は止められないが、足した下限で
+    // terraform init が満たせず止まる (黙って捨てることはない) ので、ここでは見ない。
+    if (/^=?\s*v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(resolved.trim()))
+        return resolved;
+    return `${resolved}, >= ${MIN_MAINTENANCE_WINDOW_MODULE_VERSION}`;
+}
 const mainVersion = (v) => v.replace(/^v/, "").split("-", 2)[0];
 const padVersion = (segs) => [0, 1, 2].map((i) => segs[i] ?? 0).join(".");
 /**
@@ -51779,7 +51837,7 @@ const padVersion = (segs) => [0, 1, 2].map((i) => segs[i] ?? 0).join(".");
  * `~> X.Y` (X.* に限る)、`< V` / `<= V`。それ以外 (`>=` など) は判定しない。
  * pre-release は本体の版で比べる (`2.1.0-rc.1` は 2.1.0 として通す)。
  */
-function assertModuleVersionSupportsTemplate(constraint, min = MIN_TEMPLATE_MODULE_VERSION) {
+function assertModuleVersionSupportsTemplate(constraint, min = MIN_TEMPLATE_MODULE_VERSION, reason = `it passes iam_bindings and monitoring, which older modules reject as "Unsupported argument"`) {
     const tooOld = (part) => {
         const m = part.trim().match(/^(=|~>|<=|<|>=|>|!=)?\s*v?(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)$/);
         if (!m)
@@ -51811,8 +51869,8 @@ function assertModuleVersionSupportsTemplate(constraint, min = MIN_TEMPLATE_MODU
     };
     if (constraint.split(",").some(tooOld)) {
         throw new Error(`module_version "${constraint}" only allows module versions older than ${min}, but this Action's root module requires ${min} or later ` +
-            `(it passes iam_bindings and monitoring, which older modules reject as "Unsupported argument"). ` +
-            `Use e.g. "~> 2.2" (or "~> 2.0"), or pin the Action to a release that matches the module. ` +
+            `(${reason}). ` +
+            `Use e.g. "~> ${min.split(".").slice(0, 2).join(".")}" (or "~> 2.0"), or pin the Action to a release that matches the module. ` +
             `See docs/firebase-project-platform/upgrade-guide.md (v${min}).`);
     }
 }
@@ -52027,6 +52085,11 @@ async function run() {
                 // 「Firebase Management API has not been used in project <infra>」を回避する。
                 const saEmail = `${saId}@${projectId}.iam.gserviceaccount.com`;
                 info(`[${env}] project_id=${projectId}, sa=${saEmail}`);
+                // Variables (検査を含む)。workspace・通知を書き換える前に作り、設定の誤りではどれも変えずに止める。
+                const tfVars = buildTerraformVariables(projectId, firebasePlatform);
+                // maintenance_window は v2.3.0 より前の module が黙って捨てるので、使う env では
+                // 古い版を止め、module の版の制約にも下限を足す (範囲の制約でも 2.2.x を選ばせない)。
+                const envModuleVersion = moduleVersionForSettings(resolvedModuleVersion, usesCloudSqlMaintenanceWindow(firebasePlatform));
                 // Mask the env's billing_account_id (defensive even though B doesn't use it)
                 if (envEntry.billing_account_id) {
                     core_setSecret(envEntry.billing_account_id);
@@ -52085,12 +52148,11 @@ async function run() {
                     info(`[${env}] Synced ${notifications.length} apply-result notification(s)`);
                 }
                 // Variables
-                const tfVars = buildTerraformVariables(projectId, firebasePlatform);
                 const envVars = buildEnvVariables(saEmail, projectId, bootstrapProjectNumber, poolId, providerId);
                 await syncVariables(workspaceId, [...tfVars, ...envVars], tfcToken);
                 info(`[${env}] Synced ${tfVars.length} terraform + ${envVars.length} env variables`);
                 // Configuration version
-                const tarball = buildTarball(buildTemplateFiles(resolvedModuleVersion));
+                const tarball = buildTarball(buildTemplateFiles(envModuleVersion));
                 const cv = await createConfigurationVersion(workspaceId, false, tfcToken);
                 const uploadUrl = cv.attributes["upload-url"];
                 if (!uploadUrl) {
