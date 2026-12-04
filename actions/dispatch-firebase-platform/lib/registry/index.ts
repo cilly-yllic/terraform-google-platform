@@ -119,6 +119,30 @@ function compareDotIdentifiers(a: string, b: string): number {
 // "Unsupported argument" で失敗する)。
 export const MIN_TEMPLATE_MODULE_VERSION = "2.2.0";
 
+// data_connect[].cloud_sql.maintenance_window を扱う module の最低版。これより前の module は
+// エラーにせず捨てる (時間帯が入らないまま apply が成功する) ので、使うときだけ求める。
+export const MIN_MAINTENANCE_WINDOW_MODULE_VERSION = "2.3.0";
+
+/**
+ * env の設定に合わせた module の版の制約 (root module の version に書く)。maintenance_window を使う env では、
+ * v2.3.0 より前しか許さないと分かる制約 (自動で解決した厳密な版を含む) を止め、制約に `>= 2.3.0` を足す
+ * (`~> 2.0` などの範囲でも 2.2.x が選ばれない。満たせなければ terraform init が止まり、黙って捨てない)。
+ */
+export function moduleVersionForSettings(resolved: string, usesMaintenanceWindow: boolean): string {
+  if (!usesMaintenanceWindow) return resolved;
+  assertModuleVersionSupportsTemplate(
+    resolved,
+    MIN_MAINTENANCE_WINDOW_MODULE_VERSION,
+    "data_connect[].cloud_sql.maintenance_window is set, and older modules drop it without an error",
+  );
+  // 厳密な版 (自動で解決した版・`2.3.0`・`=2.3.0-rc.1`) は上の確かめで足りる。下限を足すと pre-release を満たせなくなる。
+  // pre-release は既存の確かめと同じく本体の版で比べる (2.3.0-rc.N は maintenance_window を入れた後の版として通す)。
+  // `<= 2.3.0, != 2.3.0` のように節を合わせると 2.3.0 以上を許さない制約は止められないが、足した下限で
+  // terraform init が満たせず止まる (黙って捨てることはない) ので、ここでは見ない。
+  if (/^=?\s*v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(resolved.trim())) return resolved;
+  return `${resolved}, >= ${MIN_MAINTENANCE_WINDOW_MODULE_VERSION}`;
+}
+
 const mainVersion = (v: string): string => v.replace(/^v/, "").split("-", 2)[0];
 
 const padVersion = (segs: number[]): string =>
@@ -134,6 +158,7 @@ const padVersion = (segs: number[]): string =>
 export function assertModuleVersionSupportsTemplate(
   constraint: string,
   min: string = MIN_TEMPLATE_MODULE_VERSION,
+  reason = `it passes iam_bindings and monitoring, which older modules reject as "Unsupported argument"`,
 ): void {
   const tooOld = (part: string): boolean => {
     const m = part.trim().match(/^(=|~>|<=|<|>=|>|!=)?\s*v?(\d+(?:\.\d+){0,2}(?:-[0-9A-Za-z.-]+)?)$/);
@@ -166,8 +191,8 @@ export function assertModuleVersionSupportsTemplate(
   if (constraint.split(",").some(tooOld)) {
     throw new Error(
       `module_version "${constraint}" only allows module versions older than ${min}, but this Action's root module requires ${min} or later ` +
-        `(it passes iam_bindings and monitoring, which older modules reject as "Unsupported argument"). ` +
-        `Use e.g. "~> 2.2" (or "~> 2.0"), or pin the Action to a release that matches the module. ` +
+        `(${reason}). ` +
+        `Use e.g. "~> ${min.split(".").slice(0, 2).join(".")}" (or "~> 2.0"), or pin the Action to a release that matches the module. ` +
         `See docs/firebase-project-platform/upgrade-guide.md (v${min}).`,
     );
   }

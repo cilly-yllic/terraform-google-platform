@@ -25,6 +25,7 @@ import {
   expandFirebasePlatformPlaceholders,
   resolveAutoApply,
   buildTerraformVariables,
+  usesCloudSqlMaintenanceWindow,
   buildEnvVariables,
   buildRunMessage,
   parseLabelsInput,
@@ -40,6 +41,7 @@ import {
 import { buildTemplateFiles } from "../lib/templates/index.js";
 import {
   assertModuleVersionSupportsTemplate,
+  moduleVersionForSettings,
   resolveModuleVersion,
 } from "../lib/registry/index.js";
 import { buildTarball } from "../lib/config-version/index.js";
@@ -242,6 +244,15 @@ async function run(): Promise<void> {
         const saEmail = `${saId}@${projectId}.iam.gserviceaccount.com`;
         core.info(`[${env}] project_id=${projectId}, sa=${saEmail}`);
 
+        // Variables (検査を含む)。workspace・通知を書き換える前に作り、設定の誤りではどれも変えずに止める。
+        const tfVars = buildTerraformVariables(projectId, firebasePlatform);
+        // maintenance_window は v2.3.0 より前の module が黙って捨てるので、使う env では
+        // 古い版を止め、module の版の制約にも下限を足す (範囲の制約でも 2.2.x を選ばせない)。
+        const envModuleVersion = moduleVersionForSettings(
+          resolvedModuleVersion,
+          usesCloudSqlMaintenanceWindow(firebasePlatform),
+        );
+
         // Mask the env's billing_account_id (defensive even though B doesn't use it)
         if (envEntry.billing_account_id) {
           core.setSecret(envEntry.billing_account_id);
@@ -327,7 +338,6 @@ async function run(): Promise<void> {
         }
 
         // Variables
-        const tfVars = buildTerraformVariables(projectId, firebasePlatform);
         const envVars = buildEnvVariables(
           saEmail,
           projectId,
@@ -342,7 +352,7 @@ async function run(): Promise<void> {
 
         // Configuration version
         const tarball = buildTarball(
-          buildTemplateFiles(resolvedModuleVersion),
+          buildTemplateFiles(envModuleVersion),
         );
         const cv = await createConfigurationVersion(
           workspaceId,

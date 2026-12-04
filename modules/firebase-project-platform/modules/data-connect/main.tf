@@ -11,8 +11,8 @@
 #
 # 一貫性 validation (precondition):
 #   - 同 instance_id を持つ entries の tier / database_version /
-#     deletion_protection / location が全て同じであること (Cloud SQL Instance は
-#     1 つの設定で 1 つの region を持つため)
+#     deletion_protection / location / maintenance_window が全て同じであること
+#     (Cloud SQL Instance は 1 つの設定で 1 つの region を持つため)
 # ---------------------------------------------------------------------------
 
 locals {
@@ -30,6 +30,7 @@ locals {
         s.cloud_sql.location != "" ? s.cloud_sql.location :
         s.location != "" ? s.location : var.default_location
       )
+      cs_maintenance_window = s.cloud_sql.maintenance_window
     }
   ]
 
@@ -43,6 +44,7 @@ locals {
       database_version    = s.cs_database_version
       deletion_protection = s.cs_deletion_protect
       location            = s.cs_location
+      maintenance_window  = s.cs_maintenance_window
     }...
   }
 
@@ -92,6 +94,11 @@ resource "terraform_data" "validate_cloud_sql_instance_consistency" {
       condition     = length(distinct([for e in each.value : e.location])) <= 1
       error_message = "data_connect: Cloud SQL instance_id '${each.key}' has inconsistent location (region) across services. Cloud SQL Instance has a single region."
     }
+    precondition {
+      # 省略 (null) と指定の混在も不一致とみなす (どちらを採るかが entry の順で変わらないように)
+      condition     = length(distinct([for e in each.value : jsonencode(e.maintenance_window)])) <= 1
+      error_message = "data_connect: Cloud SQL instance_id '${each.key}' has inconsistent maintenance_window across services. Set the same maintenance_window (or omit it) on every service sharing this instance."
+    }
   }
 }
 
@@ -128,6 +135,17 @@ resource "google_sql_database_instance" "this" {
 
     ip_configuration {
       ipv4_enabled = true
+    }
+
+    # メンテナンスの時間帯 (省略時は block を出さない = Google が決めた時刻のまま)。
+    # day は 1 (月) 〜 7 (日)、hour は 0〜23、どちらも UTC。
+    dynamic "maintenance_window" {
+      for_each = each.value.maintenance_window == null ? [] : [each.value.maintenance_window]
+      content {
+        day          = maintenance_window.value.day
+        hour         = maintenance_window.value.hour
+        update_track = maintenance_window.value.update_track
+      }
     }
   }
 

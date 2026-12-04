@@ -10,14 +10,21 @@ output "services" {
 
 output "cloud_sql_instances" {
   description = "Map of Cloud SQL instances (deduplicated), keyed by instance_id."
-  value = {
+  # tomap: maintenance_window が null の instance と値のある instance が混ざっても、map の型に揃える
+  value = tomap({
     for iid, mod in google_sql_database_instance.this : iid => {
       name             = mod.name
       connection_name  = mod.connection_name
       region           = mod.region
       database_version = mod.database_version
+      # { day, hour, update_track } (UTC)。省略時は null
+      maintenance_window = length(mod.settings[0].maintenance_window) == 0 ? null : {
+        day          = tonumber(mod.settings[0].maintenance_window[0].day)
+        hour         = tonumber(mod.settings[0].maintenance_window[0].hour)
+        update_track = tostring(mod.settings[0].maintenance_window[0].update_track)
+      }
     }
-  }
+  })
 }
 
 output "cloud_sql_databases" {
