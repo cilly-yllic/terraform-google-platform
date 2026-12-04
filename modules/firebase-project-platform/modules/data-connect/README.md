@@ -16,7 +16,7 @@ Submodule that creates Firebase Data Connect **services (one per `services[]` en
 | `google_sql_database_instance.this` | `google` | Cloud SQL instances (`for_each`, keyed by `instance_id`, deduplicated) |
 | `google_sql_database.this` | `google` | Cloud SQL databases (`for_each`, keyed by `{instance_id}/{database}`) |
 | `google_sql_user.this` | `google` | Cloud SQL users (`for_each` over `sql_users[]`, keyed by `{instance_id}/{name}`) — BUILT_IN (password) or CLOUD_IAM_USER |
-| `terraform_data.validate_cloud_sql_instance_consistency` | — | Plan-time precondition: services sharing an `instance_id` must agree on `tier` / `database_version` / `deletion_protection` / `location` |
+| `terraform_data.validate_cloud_sql_instance_consistency` | — | Plan-time precondition: services sharing an `instance_id` must agree on `tier` / `database_version` / `deletion_protection` / `location` / `maintenance_window` |
 
 ## Inputs
 
@@ -39,6 +39,7 @@ Fields of each `services[]` entry:
 | `cloud_sql.database_version` | `"POSTGRES_15"` | PostgreSQL version (must match across shared instance) |
 | `cloud_sql.deletion_protection` | `false` | Instance delete protection (must match across shared instance) |
 | `cloud_sql.location` | service `location` | Cloud SQL region (must match across shared instance) |
+| `cloud_sql.maintenance_window` | `null` | Maintenance window `{ day, hour, update_track }` (UTC; `day` 1 = Monday .. 7 = Sunday, `hour` 0..23, `update_track` optional `canary` / `stable` / `week5`). Omitted → Google picks the time. Must match across shared instance (omitting it on some services and setting it on others is a mismatch) |
 
 ## Outputs
 

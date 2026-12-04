@@ -379,6 +379,11 @@ variable "data_connect" {
         deletion_protection = optional (default false、同様に一致必須)
         location            = optional (default はその service の location、
                               同 instance_id 内で一致必須)
+        maintenance_window  = optional (default null = Google が決めた時刻、
+                              同 instance_id 内で一致必須。省略と指定の混在も不一致)
+          day               = 必須 (1 = 月曜 〜 7 = 日曜、UTC)
+          hour              = 必須 (0〜23、UTC)
+          update_track      = optional ("canary" | "stable" | "week5")
   EOT
   type        = any
   default     = null

@@ -985,6 +985,10 @@ function validateDataConnectEntry(
       `data_connect[${index}] (service_id="${serviceId}"): 'cloud_sql.database' is required and must be a non-empty string`,
     );
   }
+  validateMaintenanceWindow(
+    `data_connect[${index}].cloud_sql.maintenance_window (service_id="${serviceId}")`,
+    cs.maintenance_window,
+  );
   // BUILT_IN Cloud SQL users (password ログイン用)。IAM 非連動なので name+password
   // だけを持つ。placeholder 展開は既に済んでいる前提で、未解決 (`${...}` 残り) を
   // fail-fast する (= cloud_sql_secrets の渡し忘れ / typo を平文 password 化しない)。
@@ -1020,6 +1024,52 @@ function validateDataConnectEntry(
       }
     }
   }
+}
+
+// Cloud SQL のメンテナンスの時間帯 ({ day, hour, update_track })。terraform の object 変換は未知の
+// 属性を黙って捨てるので (例 weekday)、形と値の範囲を Action でも確かめ、run を作る前に止める。
+const MAINTENANCE_WINDOW_KEYS = ["day", "hour", "update_track"] as const;
+const MAINTENANCE_WINDOW_UPDATE_TRACKS = ["canary", "stable", "week5"] as const;
+
+function validateMaintenanceWindow(at: string, val: unknown): void {
+  if (val === undefined || val === null) return;
+  if (!isPlainObject(val)) {
+    throw new Error(
+      `${at} must be an object { day, hour, update_track } (got ${JSON.stringify(val)}). Omit the key to let Google pick the time.`,
+    );
+  }
+  rejectUnknownKeys(at, val, MAINTENANCE_WINDOW_KEYS);
+  const intIn = (v: unknown, min: number, max: number): boolean =>
+    typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+  if (!intIn(val.day, 1, 7)) {
+    throw new Error(
+      `${at}.day must be an integer 1 (Monday) .. 7 (Sunday), in UTC (got ${JSON.stringify(val.day)})`,
+    );
+  }
+  if (!intIn(val.hour, 0, 23)) {
+    throw new Error(`${at}.hour must be an integer 0 .. 23, in UTC (got ${JSON.stringify(val.hour)})`);
+  }
+  const track = val.update_track;
+  if (
+    track !== undefined &&
+    track !== null &&
+    !(typeof track === "string" && (MAINTENANCE_WINDOW_UPDATE_TRACKS as readonly string[]).includes(track))
+  ) {
+    throw new Error(
+      `${at}.update_track must be one of ${MAINTENANCE_WINDOW_UPDATE_TRACKS.join(", ")} (got ${JSON.stringify(track)})`,
+    );
+  }
+}
+
+/** data_connect のどれかの entry が cloud_sql.maintenance_window を持つか (v2.3.0 より前の module は黙って捨てる) */
+export function usesCloudSqlMaintenanceWindow(firebasePlatform: FirebasePlatformConfig): boolean {
+  const dc = firebasePlatform["data_connect"];
+  if (!Array.isArray(dc)) return false;
+  return dc.some((s) => {
+    if (!isPlainObject(s) || !isPlainObject(s.cloud_sql)) return false;
+    const w = s.cloud_sql.maintenance_window;
+    return w !== undefined && w !== null;
+  });
 }
 
 function validateAppEntry(

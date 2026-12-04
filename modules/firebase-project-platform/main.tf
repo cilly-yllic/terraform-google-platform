@@ -165,6 +165,12 @@ locals {
         database_version    = try(s.cloud_sql.database_version, "POSTGRES_15")
         deletion_protection = try(s.cloud_sql.deletion_protection, false)
         location            = try(s.cloud_sql.location, "")
+        # entries ごとに形が違うと list にできないので、null 以外は同じ型の object に揃える
+        maintenance_window = try(s.cloud_sql.maintenance_window, null) == null ? null : {
+          day          = tonumber(s.cloud_sql.maintenance_window.day)
+          hour         = tonumber(s.cloud_sql.maintenance_window.hour)
+          update_track = tostring(try(s.cloud_sql.maintenance_window.update_track, null))
+        }
       }
     }
   ]

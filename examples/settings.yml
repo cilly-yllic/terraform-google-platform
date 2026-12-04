@@ -302,7 +302,7 @@ environments:
       # Data Connect services。同 instance_id を指す entries は自動 dedup されて
       # 1 Cloud SQL Instance に集約 (コスト最適化)。
       # 共有 instance を使う場合、tier / database_version / deletion_protection /
-      # location は全 entries で一致必須 (precondition で plan-time check)。
+      # location / maintenance_window は全 entries で一致必須 (precondition で plan-time check)。
       data_connect:
         - service_id: main
           location: asia-northeast1
@@ -329,6 +329,11 @@ environments:
             instance_id: jobs-fdc
             database: jobs
             tier: db-f1-micro
+            # メンテナンスの時間帯 (任意・UTC)。day: 1 (月) 〜 7 (日)、hour: 0〜23。
+            # 省略すると Google が決めた時刻に再起動する。共有 instance の全 entries で同じ値にする。
+            maintenance_window:
+              day: 7
+              hour: 3
 
       # Cloud SQL user 許可ポリシー (任意)。users[].cloud_sql (CLOUD_IAM_USER) を
       # 付与できる project role を絞る。未指定なら default [owner]。env ごとに
