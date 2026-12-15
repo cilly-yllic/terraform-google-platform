@@ -23,7 +23,7 @@
   "devDependencies": {
     "@jridgewell/remapping": "^2.3.5",
     "@jridgewell/sourcemap-codec": "^1.6.0",
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "@vercel/ncc": "^0.45.0",
     "typescript": "^7.0.2",
     "vitest": "^5.1.2"

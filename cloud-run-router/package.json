@@ -18,7 +18,7 @@
     "fmt:check": "oxfmt --check src __tests__ vitest.config.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
+    "@types/node": "^26.6.11",
     "oxfmt": "^0.82.0",
     "oxlint": "^1.97.0",
     "tsx": "^4.23.15",
@@ -27,6 +27,6 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "hono": "^4.13.24"
+    "hono": "^5.0.0"
   }
 }
