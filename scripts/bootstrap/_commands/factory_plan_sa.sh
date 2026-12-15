@@ -24,6 +24,9 @@
 #   - FACTORY_PLAN_GITHUB_SUBJECTS の subject への成り代わり (Factory SA と同じ
 #     attribute.factory_subject の形。pull_request の subject は拒否する)
 #
+# plan 用 SA はこのスクリプト専用で、state バケットでのこの SA の objectViewer はこのスクリプトが持ち主として
+# 付け直す (ほかで付けた分も外す)。読み直しの後に別の人が IAM を変えた場合までは防げない。
+#
 # FACTORY_PLAN_GITHUB_SUBJECTS を空に戻したら、成り代わりの binding だけを外す
 # (SA と role は残す。要らなければ手で消す)。
 
@@ -144,13 +147,13 @@ EOF_COND
   # 読み直して、条件なしの読み取りが残っていないかを確かめる
   # 読み直して、この SA の読み取りが今付けた 1 つ (条件 plan-state-read) だけかを確かめる
   policy="$(plan_state_read_bindings "${url}" "${member}")"
-  if [[ "${policy}" != "plan-state-read" ]]; then
+  if [[ "$(printf '%s\n' "${policy}" | grep -c .)" != "1" || "${policy}" != "plan-state-read" ]]; then
     error "The plan SA has unexpected read access on ${url} (conditions: ${policy//$'\n'/, }). Fix it by hand."
   fi
   info "  Plan SA state bucket: roles/storage.objectViewer on ${url} (only under ${prefix})"
 }
 
-# この SA の state バケットの objectViewer の binding の条件の title を 1 行ずつ出す (条件なしは空行)。
+# この SA の state バケットの objectViewer の binding の条件の title を 1 行ずつ出す (条件なしは NO_CONDITION)。
 plan_state_read_bindings() { # $1=bucket url $2=member
   local rows
   rows="$(gcloud storage buckets get-iam-policy "$1" --flatten='bindings[].members' \
@@ -158,7 +161,10 @@ plan_state_read_bindings() { # $1=bucket url $2=member
     || error "Failed to read the IAM policy of $1."
   local row
   while IFS= read -r row; do
-    [[ "${row}" == "roles/storage.objectViewer|$2|"* ]] && echo "${row##*|}"
+    if [[ "${row}" == "roles/storage.objectViewer|$2|"* ]]; then
+      local title="${row##*|}"
+      echo "${title:-NO_CONDITION}"
+    fi
   done <<< "${rows}"
   return 0
 }
