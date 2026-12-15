@@ -321,3 +321,152 @@ run "outputs_known_at_plan" {
     error_message = "出力が plan の時点で決まっていない"
   }
 }
+
+# 読むだけの plan 用 SA (github_actions_plan_subjects を書いたときだけ)
+run "no_plan_sa_by_default" {
+  command = plan
+
+  variables {
+    github_actions_subjects = ["repo:OWNER/infra:environment:tf-prd"]
+    create_state_bucket     = true
+  }
+
+  assert {
+    condition     = length(module.plan_service_account) == 0 && length(module.plan_iam) == 0 && length(google_storage_bucket_iam_member.state_plan_sa) == 0
+    error_message = "指定していないのに plan 用の SA ができる"
+  }
+
+  assert {
+    condition     = output.plan_service_account_email == null && length(output.github_plan_wif_principals) == 0
+    error_message = "plan 用の SA の出力が空でない"
+  }
+}
+
+run "plan_sa_with_state_bucket" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    create_state_bucket          = true
+  }
+
+  assert {
+    condition     = length(module.plan_service_account) == 1 && length(module.plan_iam) == 1
+    error_message = "plan 用の SA ができていない"
+  }
+
+  assert {
+    condition     = toset(keys(module.plan_iam[0].github_wif_principals)) == toset(["repo:OWNER/infra:environment:tf-prd-plan"])
+    error_message = "plan 用の SA の成り代わりの相手が違う"
+  }
+
+  assert {
+    condition     = module.plan_iam[0].github_wif_principals["repo:OWNER/infra:environment:tf-prd-plan"] == "principalSet://iam.googleapis.com/projects/111111111111/locations/global/workloadIdentityPools/pool/attribute.factory_subject/repo:OWNER/infra:environment:tf-prd-plan"
+    error_message = "plan 用の SA の principalSet が違う"
+  }
+
+  assert {
+    condition     = length(google_storage_bucket_iam_member.state_plan_sa) == 1 && google_storage_bucket_iam_member.state_plan_sa[0].role == "roles/storage.objectViewer"
+    error_message = "plan 用の SA が state を読むだけの権限になっていない"
+  }
+
+  assert {
+    condition     = toset(keys(module.iam.github_wif_principals)) == toset(["repo:OWNER/infra:environment:tf-prd"])
+    error_message = "terraform の SA の成り代わりの相手が変わった"
+  }
+
+  assert {
+    condition     = toset(keys(module.plan_iam[0].project_iam_members)) == toset(["roles/viewer", "roles/iam.securityReviewer"])
+    error_message = "plan 用の SA の既定のロールが違う"
+  }
+}
+
+run "plan_sa_without_state_bucket" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+  }
+
+  assert {
+    condition     = length(google_storage_bucket_iam_member.state_plan_sa) == 0
+    error_message = "バケットが無いのに state を読む権限がある"
+  }
+}
+
+run "rejects_plan_subjects_without_sa_id" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+  }
+
+  expect_failures = [google_project_service.bootstrap]
+}
+
+run "rejects_subject_in_both_lists" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd"]
+    plan_service_account_id      = "tfplan-svc-prd"
+  }
+
+  expect_failures = [google_project_service.bootstrap]
+}
+
+run "rejects_plan_sa_same_as_terraform_sa" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "terraform-svc-prd"
+  }
+
+  expect_failures = [google_project_service.bootstrap]
+}
+
+run "rejects_write_roles_for_plan_sa" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/viewer", "roles/storage.objectAdmin"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
+
+run "rejects_editor_for_plan_sa" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/editor"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
+
+run "rejects_pull_request_plan_subject" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:pull_request"]
+    plan_service_account_id      = "tfplan-svc-prd"
+  }
+
+  expect_failures = [var.github_actions_plan_subjects]
+}

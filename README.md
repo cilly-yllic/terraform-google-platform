@@ -71,7 +71,7 @@ module "project_bootstrap" {
 }
 ```
 
-Terraform Cloud を使わず GitHub Actions で terraform を動かす場合は、`tfc_workspace_name` の代わりに `github_actions_subjects`（例 `["repo:OWNER/REPO:environment:prd"]`）を指定する。`create_state_bucket = true` で、そのプロジェクトの state 用のバケット（`<project_id>-tfstate`）も作れる（[docs](./docs/project-bootstrap/design/iam-policy.md)）。
+Terraform Cloud を使わず GitHub Actions で terraform を動かす場合は、`tfc_workspace_name` の代わりに `github_actions_subjects`（例 `["repo:OWNER/REPO:environment:prd"]`）を指定する。`create_state_bucket = true` で、そのプロジェクトの state 用のバケット（`<project_id>-tfstate`）も作れる。`github_actions_plan_subjects` と `plan_service_account_id` で、承認なしで plan を見せるための読むだけの SA も作れる（[docs](./docs/project-bootstrap/design/iam-policy.md)）。
 
 詳細: [`modules/project-bootstrap/`](./modules/project-bootstrap/) / [docs](./docs/project-bootstrap/)
 

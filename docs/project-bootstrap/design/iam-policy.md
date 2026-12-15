@@ -139,6 +139,21 @@ member: principalSet://.../attribute.{github_actions_subject_attribute}/{subject
 - subject は、リポジトリで始まる形 (`repo:OWNER/REPO:...`、不変の ID 入りの `repo:OWNER@ID/REPO@ID:...`) だけを受け付ける。リポジトリで始まらないカスタマイズの subject は、同じ owner のほかのリポジトリでも作れうるため。形は組織・リポジトリの設定 (subject のカスタマイズ、2026-07-15 以降に作られたリポジトリの不変の ID など) で変わるので、実際のトークンの `sub` を確かめて並べる。`pull_request` を含むもの・重複も拒む。`google.subject` に写す provider では 127 バイトの上限もある (bootstrap.sh が検証する)。
 - `tfc_workspace_name` と `github_actions_subjects` の少なくとも一方が必要。`tfc_workspace_name` を外すと Terraform Cloud の束縛は消える (既存の state の束縛は `moved` で `workload_identity_user[0]` に移るので、指定したままなら差分は出ない)。
 
+### 読むだけの plan 用 SA (`github_actions_plan_subjects` を書いたときだけ)
+
+承認なしで plan を見せ、apply だけを承認つきにするための SA を、対象のプロジェクトに作る (`plan_service_account_id`)。
+
+```text
+roles/viewer, roles/iam.securityReviewer            (plan_project_roles。既定)
+roles/storage.objectViewer on <state bucket>        (create_state_bucket = true のときだけ)
+roles/iam.workloadIdentityUser
+member: principalSet://.../attribute.{github_actions_subject_attribute}/{plan subject}
+```
+
+- subject の決まり・前提は `github_actions_subjects` と同じ。同じ subject を両方に書くことはできない (plan のジョブから terraform の SA に届かないようにするため)。plan のジョブは、承認者のいない別の environment (例 `prd-plan`) にし、apply のジョブは承認者のいる environment にする。
+- state は読むだけなので、plan は `-lock=false` で動かす。plan と apply の間に state が変わったら、保存した plan の apply は terraform が断る。
+- `plan_project_roles` に owner・editor・名前に `admin` を含むロールは書けない。資源によっては refresh に `roles/viewer` より多くの権限が要る (例: 読むと秘密の値が返る資源)。足すのは、plan のジョブが承認なしで動くことを踏まえてから。
+
 ### state 用バケット (`create_state_bucket = true` のときだけ)
 
 そのプロジェクトの terraform の state を、そのプロジェクトの中に置くためのバケット `<project_id>-tfstate` (`state_bucket_name` で変更可) を作る。設定は `scripts/bootstrap.sh state-bucket` と同じ。
