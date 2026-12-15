@@ -78,7 +78,7 @@ module "iam" {
 
 locals {
   state_bucket_name      = coalesce(var.state_bucket_name, "${var.project_id}-tfstate")
-  state_bucket_lifecycle = var.state_bucket_noncurrent_days > 0 || var.state_bucket_num_newer_versions > 0
+  state_bucket_lifecycle = var.state_bucket_noncurrent_days > 0 && var.state_bucket_num_newer_versions > 0
 }
 
 resource "google_project_service" "state_bucket" {
@@ -120,9 +120,17 @@ resource "google_storage_bucket" "state" {
       }
       condition {
         with_state                 = "ARCHIVED"
-        days_since_noncurrent_time = var.state_bucket_noncurrent_days > 0 ? var.state_bucket_noncurrent_days : null
-        num_newer_versions         = var.state_bucket_num_newer_versions > 0 ? var.state_bucket_num_newer_versions : null
+        days_since_noncurrent_time = var.state_bucket_noncurrent_days
+        num_newer_versions         = var.state_bucket_num_newer_versions
       }
+    }
+  }
+
+  lifecycle {
+    # 片方だけ 0 にすると、もう片方の条件だけで古い版が消える。両方 0 (全部残す) か両方正の数に限る
+    precondition {
+      condition     = (var.state_bucket_noncurrent_days == 0) == (var.state_bucket_num_newer_versions == 0)
+      error_message = "Set both state_bucket_noncurrent_days and state_bucket_num_newer_versions to 0 (keep every version), or both to positive numbers."
     }
   }
 

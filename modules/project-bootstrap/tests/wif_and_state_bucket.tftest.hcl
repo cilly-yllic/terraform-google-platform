@@ -145,11 +145,11 @@ run "rejects_pull_request_subject" {
   expect_failures = [var.github_actions_subjects]
 }
 
-run "rejects_subject_without_repo_prefix" {
+run "rejects_malformed_subject" {
   command = plan
 
   variables {
-    github_actions_subjects = ["OWNER/infra:environment:tf-prd"]
+    github_actions_subjects = ["repo:OWNER/infra environment"]
   }
 
   expect_failures = [var.github_actions_subjects]
@@ -256,4 +256,43 @@ run "rejects_invalid_soft_delete_days" {
   }
 
   expect_failures = [var.state_bucket_soft_delete_days]
+}
+
+run "rejects_only_one_lifecycle_zero" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    create_state_bucket          = true
+    state_bucket_noncurrent_days = 0
+  }
+
+  expect_failures = [google_storage_bucket.state]
+}
+
+run "rejects_fractional_lifecycle" {
+  command = plan
+
+  variables {
+    github_actions_subjects         = ["repo:OWNER/infra:environment:tf-prd"]
+    create_state_bucket             = true
+    state_bucket_num_newer_versions = 2.5
+  }
+
+  expect_failures = [var.state_bucket_num_newer_versions]
+}
+
+# 出力は入力だけで決まり、plan の時点で分かる (使う側が plan 中の式に使える)
+run "outputs_known_at_plan" {
+  command = plan
+
+  variables {
+    tfc_workspace_name      = "svc-prd"
+    github_actions_subjects = ["repo:OWNER/infra:environment:tf-prd"]
+  }
+
+  assert {
+    condition     = output.wif_principal == "principalSet://iam.googleapis.com/projects/111111111111/locations/global/workloadIdentityPools/pool/attribute.terraform_workspace/svc-prd" && length(output.github_wif_principals) == 1
+    error_message = "出力が plan の時点で決まっていない"
+  }
 }

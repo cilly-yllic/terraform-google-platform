@@ -27,10 +27,15 @@ variable "tfc_workspace_name" {
 variable "github_actions_subjects" {
   description = <<-EOT
     GitHub Actions OIDC subjects (the `sub` claim) allowed to impersonate the Terraform SA directly via WIF,
-    e.g. ["repo:OWNER/REPO:environment:prd"]. Requires a Workload Identity provider whose attribute mapping puts
-    the subject in `attribute.<github_actions_subject_attribute>` and maps pull_request events to "pull_request"
-    (scripts/bootstrap.sh with BOOTSTRAP_RUNNER=github-actions creates such a provider). Prefer environment
-    subjects protected by required reviewers / branch policies.
+    e.g. ["repo:OWNER/REPO:environment:prd"]. Inspect the `sub` of a real token of your workflow (org / repo
+    level subject customization and immutable owner / repository IDs change its shape).
+
+    Prerequisites (the binding is a principalSet on the whole pool, keyed only by the attribute value):
+    - The provider must put the subject in `attribute.<github_actions_subject_attribute>` and must map
+      pull_request* events to a value that is not a subject (scripts/bootstrap.sh with
+      BOOTSTRAP_RUNNER=github-actions maps them to the literal "pull_request").
+    - No other provider in the same pool may map any identity into that attribute.
+    Prefer environment subjects protected by required reviewers and branch policies.
   EOT
   type        = list(string)
   default     = []
@@ -38,9 +43,9 @@ variable "github_actions_subjects" {
   validation {
     condition = alltrue([
       for s in var.github_actions_subjects :
-      can(regex("^repo:", s)) && length(s) <= 127 && length(regexall("pull_request", s)) == 0
+      can(regex("^[^[:space:]]+:[^[:space:]]+$", s)) && length(regexall("pull_request", s)) == 0
     ])
-    error_message = "github_actions_subjects must start with \"repo:\", be at most 127 characters and must not contain \"pull_request\" (pull_request events are mapped to that literal and would let any PR job impersonate)."
+    error_message = "Each github_actions_subjects entry must be a GitHub OIDC subject (no whitespace, e.g. \"repo:OWNER/REPO:environment:NAME\") and must not contain \"pull_request\" (pull_request events are mapped to that literal and would let PR jobs impersonate)."
   }
 
   validation {
@@ -50,7 +55,7 @@ variable "github_actions_subjects" {
 }
 
 variable "github_actions_subject_attribute" {
-  description = "Workload Identity provider attribute (without the `attribute.` prefix) that carries the GitHub OIDC subject. The default matches scripts/bootstrap.sh (github-actions runner)."
+  description = "Workload Identity provider attribute (without the `attribute.` prefix) that carries the GitHub OIDC subject. The default matches scripts/bootstrap.sh (github-actions runner). A custom attribute must filter pull_request* events the same way (never map it straight from assertion.sub)."
   type        = string
   default     = "factory_subject"
 
@@ -88,19 +93,19 @@ variable "state_bucket_soft_delete_days" {
   default     = 30
 
   validation {
-    condition     = var.state_bucket_soft_delete_days == 0 || (var.state_bucket_soft_delete_days >= 7 && var.state_bucket_soft_delete_days <= 90)
-    error_message = "state_bucket_soft_delete_days must be 0 or between 7 and 90."
+    condition     = floor(var.state_bucket_soft_delete_days) == var.state_bucket_soft_delete_days && (var.state_bucket_soft_delete_days == 0 || (var.state_bucket_soft_delete_days >= 7 && var.state_bucket_soft_delete_days <= 90))
+    error_message = "state_bucket_soft_delete_days must be an integer: 0 or between 7 and 90."
   }
 }
 
 variable "state_bucket_noncurrent_days" {
-  description = "Delete a noncurrent state version once it has been noncurrent this many days AND state_bucket_num_newer_versions newer versions exist. 0 (with state_bucket_num_newer_versions = 0) keeps every version."
+  description = "Delete a noncurrent state version once it has been noncurrent this many days AND state_bucket_num_newer_versions newer versions exist. Set both to 0 to keep every version (setting only one to 0 is rejected)."
   type        = number
   default     = 90
 
   validation {
-    condition     = var.state_bucket_noncurrent_days >= 0
-    error_message = "state_bucket_noncurrent_days must be 0 or more."
+    condition     = var.state_bucket_noncurrent_days >= 0 && floor(var.state_bucket_noncurrent_days) == var.state_bucket_noncurrent_days
+    error_message = "state_bucket_noncurrent_days must be a non-negative integer."
   }
 }
 
@@ -110,8 +115,8 @@ variable "state_bucket_num_newer_versions" {
   default     = 20
 
   validation {
-    condition     = var.state_bucket_num_newer_versions >= 0
-    error_message = "state_bucket_num_newer_versions must be 0 or more."
+    condition     = var.state_bucket_num_newer_versions >= 0 && floor(var.state_bucket_num_newer_versions) == var.state_bucket_num_newer_versions
+    error_message = "state_bucket_num_newer_versions must be a non-negative integer."
   }
 }
 

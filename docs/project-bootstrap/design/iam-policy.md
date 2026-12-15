@@ -133,8 +133,10 @@ roles/iam.workloadIdentityUser
 member: principalSet://.../attribute.{github_actions_subject_attribute}/{subject}
 ```
 
-- `{github_actions_subject_attribute}` の既定は `factory_subject`。`scripts/bootstrap.sh` の github-actions モードが作る provider は、この attribute に OIDC の `sub` を入れ、`pull_request` 系のイベントでは `sub` の代わりに `"pull_request"` を入れる。そのため PR のジョブは、ここに並べた subject に一致しない ([wif-attribute-mapping.md](./wif-attribute-mapping.md))。
-- subject は `repo:` で始まり 127 文字以内で、`pull_request` を含まないこと (モジュールが検証する)。承認者・ブランチを絞った GitHub の environment の subject (`repo:OWNER/REPO:environment:NAME`) を推奨する。
+- `{github_actions_subject_attribute}` の既定は `factory_subject`。`scripts/bootstrap.sh` の github-actions モードが作る provider は、この attribute に OIDC の `sub` を入れ、`event_name` が `pull_request` で始まるイベント (`pull_request`・`pull_request_target` など) では `sub` の代わりに `"pull_request"` を入れる。そのため、それらのイベントのジョブは、ここに並べた subject に一致しない ([wif-attribute-mapping.md](./wif-attribute-mapping.md))。
+- **前提 (重要)**: principalSet は「pool 全体のうち、この attribute がこの値のもの」を指し、provider を指定しない。同じ pool のほかの provider が、どの ID もこの attribute に写さないこと。別の attribute を使う場合も、`pull_request*` を同じように弾くこと (`assertion.sub` をそのまま写さない)。
+- `pull_request*` 以外のイベント (`workflow_run`・`issue_comment` など) は弾かない。信頼できないコードを動かしうるイベントは、承認者・ブランチを絞った GitHub の environment の subject (`repo:OWNER/REPO:environment:NAME`) で防ぐことを推奨する。
+- subject の形は組織・リポジトリの設定 (subject のカスタマイズ、2026-07-15 以降に作られたリポジトリの不変の ID 入りの subject など) で変わる。実際のトークンの `sub` を確かめて並べる。モジュールは空白を含まないこと・`pull_request` を含まないこと・重複しないことだけを検証する。`google.subject` に写す provider では 127 バイトの上限もある (bootstrap.sh が検証する)。
 - `tfc_workspace_name` と `github_actions_subjects` の少なくとも一方が必要。`tfc_workspace_name` を外すと Terraform Cloud の束縛は消える (既存の state の束縛は `moved` で `workload_identity_user[0]` に移るので、指定したままなら差分は出ない)。
 
 ### state 用バケット (`create_state_bucket = true` のときだけ)
@@ -144,7 +146,7 @@ member: principalSet://.../attribute.{github_actions_subject_attribute}/{subject
 | 設定 | 値 |
 |---|---|
 | アクセス | uniform bucket-level access・public access prevention `enforced` |
-| 版 | versioning 有効。古い版は「noncurrent になって 90 日たち、かつ新しい版が 20 以上ある」ものだけ消す (1 つの規則の AND。`state_bucket_noncurrent_days`・`state_bucket_num_newer_versions`) |
+| 版 | versioning 有効。古い版は「noncurrent になって 90 日たち、かつ新しい版が 20 以上ある」ものだけ消す (1 つの規則の AND。`state_bucket_noncurrent_days`・`state_bucket_num_newer_versions`。両方 0 で全部残す。片方だけ 0 は不可) |
 | soft delete | 30 日 (`state_bucket_soft_delete_days`。0 か 7〜90) |
 | 削除 | `force_destroy = false`。state が残っている間はバケットを消せない |
 | IAM | per-env SA に `roles/storage.objectAdmin` |
