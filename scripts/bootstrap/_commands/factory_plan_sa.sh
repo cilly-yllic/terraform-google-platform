@@ -16,7 +16,9 @@
 #   - state バケット (BOOTSTRAP_STATE_BUCKET) の中身の読み取り (roles/storage.objectViewer)。
 #     FACTORY_PLAN_STATE_PREFIX (例: project-factory/) を書くと、その prefix の下だけに絞る (IAM Conditions。
 #     object の名前と、一覧の prefix (storage.googleapis.com/objectListPrefix) の条件。terraform の gcs backend の
-#     init (一覧) と plan で動くことを確かめている。
+#     init (一覧) と plan で動くことを確かめているが、objectListPrefix は Google の文書では Credential Access
+#     Boundaries 向けとされ、IAM Conditions での動きは保証されていない。確実に分けたいなら、plan に読ませる
+#     state だけを置く専用のバケットにする)。
 #     同じバケットにほかの state や控えを置くなら必ず絞る。state には秘密の値が入ることがある)。
 #     書けないので、plan は state の lock を取らずに `terraform plan -lock=false` で動かす
 #   - FACTORY_PLAN_GITHUB_SUBJECTS の subject への成り代わり (Factory SA と同じ
@@ -58,6 +60,10 @@ plan_sa_exists() {
 # TERRAFORM_PROJECT_FACTORY_PLAN_SA_ID を変えるときは、先に FACTORY_PLAN_GITHUB_SUBJECTS を空にして apply し
 # (古い SA の成り代わりを外す)、それから ID を変える。
 reconcile_factory_plan_sa() {
+  if [[ -z "${FACTORY_PLAN_GITHUB_SUBJECTS:-}" && -z "${TERRAFORM_PROJECT_FACTORY_PLAN_SA_ID:-}" ]] \
+    && ! plan_sa_id_valid; then
+    return # 使っていない。既定の ID が SA の規則に合わない (Factory SA の ID が長い) なら、その SA は有りえない
+  fi
   # ID は一覧が空でも確かめる (Factory SA と同じ ID なら、Factory SA の binding を外してしまう)
   check_factory_plan_sa_id
   if [[ -z "${FACTORY_PLAN_GITHUB_SUBJECTS:-}" ]]; then
@@ -103,13 +109,13 @@ grant_factory_plan_state_read() {
   local member="$1" url prefix
   url="$(state_bucket_url)"
   prefix="${FACTORY_PLAN_STATE_PREFIX:-}"
-  # 前の binding を外す。「無い」以外の失敗は止める (外し損ねて広い読み取りが残るのを防ぐ)
-  local out
-  if ! out="$(gcloud storage buckets remove-iam-policy-binding "${url}" \
-    --member="${member}" --role="roles/storage.objectViewer" --all 2>&1 > /dev/null)"; then
-    if [[ "${out}" != *"not found"* && "${out}" != *"does not exist"* && "${out}" != *"No binding"* ]]; then
-      error "Failed to remove the plan SA's previous read access on ${url}: ${out}"
-    fi
+  # 前の binding (条件の有無・違う prefix) を外す。今の policy を読み、有るときだけ外す (gcloud の文言に頼らない)
+  local policy
+  policy="$(plan_state_read_bindings "${url}" "${member}")"
+  if [[ -n "${policy}" ]]; then
+    gcloud storage buckets remove-iam-policy-binding "${url}" \
+      --member="${member}" --role="roles/storage.objectViewer" --all > /dev/null \
+      || error "Failed to remove the plan SA's previous read access on ${url}."
   fi
   if [[ -z "${prefix}" ]]; then
     gcloud storage buckets add-iam-policy-binding "${url}" \
@@ -136,12 +142,27 @@ EOF_COND
   fi
   rm -f "${cond_file}"
   # 読み直して、条件なしの読み取りが残っていないかを確かめる
-  local policy
-  policy="$(gcloud storage buckets get-iam-policy "${url}" --flatten='bindings[].members' \
-    --format="csv[no-heading,separator='|'](bindings.role,bindings.members,bindings.condition.title)")" \
-    || error "Failed to read back the IAM policy of ${url}."
-  if grep -qxF "roles/storage.objectViewer|${member}|" <<< "${policy}"; then
-    error "The plan SA still has unconditional read access on ${url}. Remove it by hand."
+  # 読み直して、この SA の読み取りが今付けた 1 つ (条件 plan-state-read) だけかを確かめる
+  policy="$(plan_state_read_bindings "${url}" "${member}")"
+  if [[ "${policy}" != "plan-state-read" ]]; then
+    error "The plan SA has unexpected read access on ${url} (conditions: ${policy//$'\n'/, }). Fix it by hand."
   fi
   info "  Plan SA state bucket: roles/storage.objectViewer on ${url} (only under ${prefix})"
+}
+
+# この SA の state バケットの objectViewer の binding の条件の title を 1 行ずつ出す (条件なしは空行)。
+plan_state_read_bindings() { # $1=bucket url $2=member
+  local rows
+  rows="$(gcloud storage buckets get-iam-policy "$1" --flatten='bindings[].members' \
+    --format="csv[no-heading,separator='|'](bindings.role,bindings.members,bindings.condition.title)")" \
+    || error "Failed to read the IAM policy of $1."
+  local row
+  while IFS= read -r row; do
+    [[ "${row}" == "roles/storage.objectViewer|$2|"* ]] && echo "${row##*|}"
+  done <<< "${rows}"
+  return 0
+}
+
+plan_sa_id_valid() {
+  [[ "$(plan_sa_id)" =~ ^[a-z][a-z0-9-]{4,28}[a-z0-9]$ ]]
 }

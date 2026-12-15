@@ -126,7 +126,7 @@ FACTORY_PLAN_GITHUB_SUBJECTS="repo:your-org/your-infra-repo:environment:plan"
 | `roles/iam.workloadIdentityUser` | `FACTORY_PLAN_GITHUB_SUBJECTS` の subject (Factory SA と同じ形。PR 系のイベントは拒否) |
 
 - データを読める `roles/viewer` は付けません。読めるのは設定 (メタデータ) と state だけです。ただし `roles/iam.securityReviewer` で、folder (または org) の中の IAM policy は全部読めます
-- 同じ state バケットにほかの state や控えを置くなら、`FACTORY_PLAN_STATE_PREFIX` で必ず絞ってください (state には秘密の値が入ることがあります)
+- 同じ state バケットにほかの state や控えを置くなら、`FACTORY_PLAN_STATE_PREFIX` で必ず絞ってください (state には秘密の値が入ることがあります)。prefix での絞り込みは、一覧の条件 `storage.googleapis.com/objectListPrefix` を使います。terraform の gcs backend の `init`・`plan` で動くことは確かめていますが、Google の文書ではこの属性は Credential Access Boundaries 向けとされ、IAM Conditions での動きは保証されていません。確実に分けたいなら、plan に読ませる state だけを置く専用のバケットにしてください
 - plan 用 SA の ID を変えるときは、先に `FACTORY_PLAN_GITHUB_SUBJECTS` を空にして `apply` し (古い SA の成り代わりを外す)、それから ID を変えてください
 - state を書けないので、plan は `terraform plan -lock=false` で動かします。plan のファイル (`-out`) を apply の job に渡すと、その間に state が変わっていれば terraform が apply を断ります
 - plan の environment は承認なしにできますが、デプロイ元のブランチは絞ってください (state には請求アカウントの ID などが入ります)

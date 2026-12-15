@@ -54,7 +54,7 @@ check_required_vars() {
     fi
     check_github_subjects FACTORY_PLAN_GITHUB_SUBJECTS false
   fi
-  if [[ "${runner}" == "github-actions" ]]; then
+  if [[ "${runner}" == "github-actions" && ( -n "${FACTORY_PLAN_GITHUB_SUBJECTS:-}" || -n "${TERRAFORM_PROJECT_FACTORY_PLAN_SA_ID:-}" ) ]]; then
     check_factory_plan_sa_id
   fi
   if [[ -n "${FACTORY_PLAN_STATE_PREFIX:-}" && ! "${FACTORY_PLAN_STATE_PREFIX}" =~ ^[A-Za-z0-9._/-]+/$ ]]; then
