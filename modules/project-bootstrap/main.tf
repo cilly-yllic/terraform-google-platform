@@ -40,6 +40,18 @@ resource "google_project_service" "bootstrap" {
       condition     = var.tfc_workspace_name != null || length(var.github_actions_subjects) > 0
       error_message = "At least one of tfc_workspace_name or github_actions_subjects must be set, otherwise nothing can impersonate the Terraform SA."
     }
+    precondition {
+      condition     = length(var.github_actions_plan_subjects) == 0 || var.plan_service_account_id != null
+      error_message = "github_actions_plan_subjects requires plan_service_account_id."
+    }
+    precondition {
+      condition     = length(setintersection(toset(var.github_actions_plan_subjects), toset(var.github_actions_subjects))) == 0
+      error_message = "A subject must not be in both github_actions_subjects and github_actions_plan_subjects (the plan SA exists so that the plan subject cannot reach the Terraform SA)."
+    }
+    precondition {
+      condition     = var.plan_service_account_id == null || var.plan_service_account_id != var.terraform_service_account_id
+      error_message = "plan_service_account_id must differ from terraform_service_account_id."
+    }
   }
 }
 
@@ -143,4 +155,48 @@ resource "google_storage_bucket_iam_member" "state_terraform_sa" {
   bucket = google_storage_bucket.state[0].name
   role   = "roles/storage.objectAdmin"
   member = "serviceAccount:${module.service_account.email}"
+}
+
+# ---------------------------------------------------------------------------
+# Read-only plan SA (github_actions_plan_subjects が空でないときだけ)
+#
+# 承認なしで plan を見せるための、読むだけの SA。apply は承認つきのジョブが terraform の SA で行う。
+# state は読むだけ (bucket の objectViewer) なので、plan は -lock=false で動かす前提。
+# ---------------------------------------------------------------------------
+
+locals {
+  create_plan_sa = length(var.github_actions_plan_subjects) > 0
+}
+
+module "plan_service_account" {
+  source = "./modules/service-account"
+  count  = local.create_plan_sa ? 1 : 0
+
+  project_id         = module.project.project_id
+  service_account_id = var.plan_service_account_id
+  display_name       = "Terraform plan (read-only) SA for ${var.plan_service_account_id}"
+
+  depends_on = [google_project_service.bootstrap]
+}
+
+module "plan_iam" {
+  source = "./modules/plan-iam"
+  count  = local.create_plan_sa ? 1 : 0
+
+  project_id                       = module.project.project_id
+  service_account_email            = module.plan_service_account[0].email
+  service_account_name             = module.plan_service_account[0].name
+  project_roles                    = var.plan_project_roles
+  bootstrap_project_number         = var.bootstrap_project_number
+  workload_identity_pool_id        = var.workload_identity_pool_id
+  github_actions_subjects          = var.github_actions_plan_subjects
+  github_actions_subject_attribute = var.github_actions_subject_attribute
+}
+
+resource "google_storage_bucket_iam_member" "state_plan_sa" {
+  count = var.create_state_bucket && local.create_plan_sa ? 1 : 0
+
+  bucket = google_storage_bucket.state[0].name
+  role   = "roles/storage.objectViewer"
+  member = "serviceAccount:${module.plan_service_account[0].email}"
 }

@@ -68,6 +68,68 @@ variable "github_actions_subject_attribute" {
 }
 
 # ---------------------------------------------------------------------------
+# Read-only plan SA (optional)
+# ---------------------------------------------------------------------------
+
+variable "plan_service_account_id" {
+  description = "Service account ID of an optional read-only SA for `terraform plan` (e.g. tfplan-example-prd). Created in the target project only when github_actions_plan_subjects is not empty. Lets a workflow show the plan without approval and keep the approval for the apply job, which impersonates the Terraform SA."
+  type        = string
+  default     = null
+
+  validation {
+    condition     = var.plan_service_account_id == null || can(regex("^[a-z]([-a-z0-9]{4,28}[a-z0-9])$", var.plan_service_account_id))
+    error_message = "plan_service_account_id must be a valid service account ID (6-30 characters, lowercase letters, digits and hyphens, starting with a letter)."
+  }
+}
+
+variable "github_actions_plan_subjects" {
+  description = "GitHub Actions OIDC subjects allowed to impersonate the read-only plan SA (same rules and prerequisites as github_actions_subjects). Use subjects that cannot reach the Terraform SA, e.g. a separate environment without reviewers: [\"repo:OWNER/REPO:environment:prd-plan\"]. Requires plan_service_account_id."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for s in var.github_actions_plan_subjects :
+      can(regex("^repo:[^/:[:space:]]+/[^/:[:space:]]+:[^[:space:]]+$", s)) && length(regexall("pull_request", s)) == 0
+    ])
+    error_message = "Each github_actions_plan_subjects entry must be a repository-first GitHub OIDC subject \"repo:OWNER/REPO:...\" without whitespace, and must not contain \"pull_request\"."
+  }
+
+  validation {
+    condition     = length(distinct(var.github_actions_plan_subjects)) == length(var.github_actions_plan_subjects)
+    error_message = "github_actions_plan_subjects must not contain duplicates."
+  }
+}
+
+variable "plan_project_roles" {
+  description = "Project roles of the read-only plan SA. Only a fixed allowlist of predefined read-only roles is accepted (roles/viewer, roles/browser, roles/iam.securityReviewer, roles/iam.roleViewer, roles/serviceusage.serviceUsageViewer, roles/cloudasset.viewer, roles/firebaserules.viewer). Custom roles and anything else (token creator, service account user, workload identity user, data readers, write roles) are rejected, because the plan job runs without approval. Note that roles/viewer itself reads API key strings, logs and data in some services (e.g. Firestore, BigQuery), and roles/iam.securityReviewer reads all IAM policies: protect the plan subject accordingly. A stack whose refresh needs more (e.g. reading a secret value) cannot use the plan SA."
+  type        = list(string)
+  default     = ["roles/viewer", "roles/iam.securityReviewer"]
+
+  validation {
+    condition = alltrue([
+      for r in var.plan_project_roles :
+      # 定義済みの読むだけのロールだけ (variable の validation から local を参照すると terraform 1.9 未満で動かないので、ここに直接書く)
+      contains([
+        "roles/viewer",
+        "roles/browser",
+        "roles/iam.securityReviewer",
+        "roles/iam.roleViewer",
+        "roles/serviceusage.serviceUsageViewer",
+        "roles/cloudasset.viewer",
+        "roles/firebaserules.viewer",
+      ], r)
+    ])
+    error_message = "plan_project_roles accepts only these predefined read-only roles: roles/viewer, roles/browser, roles/iam.securityReviewer, roles/iam.roleViewer, roles/serviceusage.serviceUsageViewer, roles/cloudasset.viewer, roles/firebaserules.viewer. Custom roles are not accepted."
+  }
+
+  validation {
+    condition     = length(distinct(var.plan_project_roles)) == length(var.plan_project_roles) && length(var.plan_project_roles) > 0
+    error_message = "plan_project_roles must not be empty or contain duplicates."
+  }
+}
+
+# ---------------------------------------------------------------------------
 # Terraform state bucket (optional)
 # ---------------------------------------------------------------------------
 
