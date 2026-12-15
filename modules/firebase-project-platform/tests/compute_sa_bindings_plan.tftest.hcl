@@ -11,6 +11,10 @@
 mock_provider "google" {}
 mock_provider "google-beta" {}
 
+# module の time_sleep.api_propagation (既定 120s) を本当に待たないように、time も mock にする
+# (apply の run ごとに 120s 待ち、CI の terraform test が 14 分かかっていた)。
+mock_provider "time" {}
+
 override_data {
   target = data.google_project.this
   values = {

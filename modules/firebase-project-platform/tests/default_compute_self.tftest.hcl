@@ -5,6 +5,10 @@
 mock_provider "google" {}
 mock_provider "google-beta" {}
 
+# module の time_sleep.api_propagation (既定 120s) を本当に待たないように、time も mock にする
+# (apply の run ごとに 120s 待ち、CI の terraform test が 14 分かかっていた)。
+mock_provider "time" {}
+
 # data.google_project は google_project_service.base に依存するため、空の state からの plan では
 # 読まれず SA email が unknown になる (新規 project の作成を待つための挙動)。付与先を検証する
 # run は mock 上で apply する。
