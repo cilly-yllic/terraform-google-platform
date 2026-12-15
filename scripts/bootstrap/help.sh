@@ -58,6 +58,14 @@ ENVIRONMENT VARIABLES (loaded from .env)
     GITHUB_OWNER or GITHUB_REPOSITORY    Owner admitted by the GitHub WIF
                                          provider (repository_owner)
 
+  Optional (BOOTSTRAP_RUNNER=github-actions):
+    FACTORY_PLAN_GITHUB_SUBJECTS         Space-separated OIDC 'sub' values
+                                         allowed to impersonate a read-only
+                                         plan SA (no approval needed for
+                                         plan; run plan with -lock=false)
+    TERRAFORM_PROJECT_FACTORY_PLAN_SA_ID Plan SA ID
+                                         (default: <factory SA ID>-plan)
+
   Required (one of):
     ORGANIZATION_ID                      Numeric org ID
     BOOTSTRAP_FOLDER_ID                            Numeric folder ID

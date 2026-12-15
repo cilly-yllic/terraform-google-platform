@@ -84,6 +84,8 @@ run_dry_run() {
     "BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS|Delete noncurrent versions after N days AND N newer versions (0 drops it; default: ${STATE_BUCKET_DEFAULT_NONCURRENT_DAYS})"
     "BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS|...with at least N newer versions (0 drops it; default: ${STATE_BUCKET_DEFAULT_NONCURRENT_VERSIONS})"
     "FACTORY_GITHUB_SUBJECTS|OIDC 'sub' values allowed to impersonate the Factory SA (required for github-actions)"
+    "FACTORY_PLAN_GITHUB_SUBJECTS|OIDC 'sub' values allowed to impersonate the read-only plan SA (optional, github-actions only)"
+    "TERRAFORM_PROJECT_FACTORY_PLAN_SA_ID|Plan SA ID (default: \${TERRAFORM_PROJECT_FACTORY_SA_ID}-plan)"
     "GITHUB_OWNER|GitHub owner admitted by the GitHub WIF provider (default: owner of GITHUB_REPOSITORY)"
     "TERRAFORM_PROJECT_FACTORY_SA_DISPLAY_NAME|SA display name (default: Terraform Project Factory)"
     "WORKLOAD_IDENTITY_POOL_DISPLAY_NAME|Pool display name (default: Terraform Cloud)"
