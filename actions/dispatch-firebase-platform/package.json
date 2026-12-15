@@ -8,7 +8,7 @@
     "node": ">=24"
   },
   "scripts": {
-    "build": "ncc build src/index.ts -o dist --license licenses.txt",
+    "build": "rm -rf .ts-build && tsc --outDir .ts-build && ncc build .ts-build/src/index.js -o dist --license licenses.txt",
     "lint": "tsc --noEmit",
     "fmt": "prettier --write .",
     "test": "vitest run"
@@ -22,7 +22,7 @@
     "@types/node": "^24.19.4",
     "@vercel/ncc": "^0.45.0",
     "prettier": "^3.10.2",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
 }
