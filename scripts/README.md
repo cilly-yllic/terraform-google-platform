@@ -47,12 +47,14 @@ make github-sync-apply     # derived (project id/number, WIF provider, SA email,
 |-------------- |------|:---------:|
 | `check`      | コマンド・認証・環境変数・既存 GCP リソースの状態を検証 | あり |
 | `apply`      | bootstrap リソースを作成 (冪等)。内部で `check` を先に実行 | あり |
-| `print-env`  | Terraform Cloud Workspace に設定すべき変数値を出力 | あり |
+| `print-env`  | 設定すべき値を出力 (`tfc`: Terraform Cloud Workspace の変数 / `github-actions`: GitHub Actions の値) | あり |
+| `state-bucket` | Terraform の state 用バケット (`BOOTSTRAP_STATE_BUCKET`) だけを作る / 設定を合わせる (冪等)。必要な変数は `BOOTSTRAP_PROJECT_ID`・`TERRAFORM_PROJECT_FACTORY_SA_ID`・`BOOTSTRAP_STATE_BUCKET` だけ。runner によらず使える | あり |
 
 ```bash
 scripts/bootstrap.sh check
 scripts/bootstrap.sh apply
 scripts/bootstrap.sh print-env
+scripts/bootstrap.sh state-bucket
 ```
 
 Makefile ターゲット経由でも実行できます:
@@ -61,9 +63,53 @@ Makefile ターゲット経由でも実行できます:
 make bootstrap-check     # -> scripts/bootstrap.sh check
 make bootstrap           # -> scripts/bootstrap.sh apply
 make bootstrap-print-env # -> scripts/bootstrap.sh print-env
+make bootstrap-state-bucket # -> scripts/bootstrap.sh state-bucket
 ```
 
 ---
+
+## Runner (誰が terraform を実行するか)
+
+`.env` の `BOOTSTRAP_RUNNER` で選びます。既定は `tfc` で、指定しなければ従来と同じ動きです。
+
+| | `tfc` (既定) | `github-actions` |
+|---|---|---|
+| terraform を実行するもの | Terraform Cloud (HCP Terraform) | GitHub Actions |
+| state の置き場所 | Terraform Cloud | GCS バケット (`BOOTSTRAP_STATE_BUCKET`。必須) |
+| 作る WIF provider | Terraform Cloud 用 (issuer `app.terraform.io`) | GitHub Actions 用 (issuer `token.actions.githubusercontent.com`) |
+| Factory SA に成り代われるもの | 名前が `FACTORY_WORKSPACE_PREFIX` で始まる TFC workspace | `FACTORY_GITHUB_SUBJECTS` に書いた subject の job だけ |
+| 必須の変数 (共通の分に加えて) | `WORKLOAD_IDENTITY_PROVIDER_ID`・`TFC_ORGANIZATION_NAME` | `FACTORY_GITHUB_SUBJECTS`・`BOOTSTRAP_STATE_BUCKET`・`GITHUB_OWNER` か `GITHUB_REPOSITORY` |
+| Cloud Run router 拡張 | 使える | 使えない (TFC の通知の中継なので) |
+| `print-env` の出力 | TFC Workspace の変数 | GitHub Actions の値 (provider・Factory SA・バケット・backend の例) |
+
+### `github-actions` の成り代わりの絞り方
+
+- `FACTORY_GITHUB_SUBJECTS` には、GitHub Actions の OIDC token の `sub` をそのまま空白区切りで書きます (例: `repo:your-org/your-infra-repo:environment:production`)。
+- binding は `principal://…/subject/<sub>` で、subject ごとに付けます。repo 全体 (`attribute.repository`) には付けません。PR のジョブや任意のブランチから、強い権限を持つ Factory SA に成り代われないようにするためです。
+- `pull_request` の subject は拒否します。environment ではない subject (`ref:` など) には警告を出します。environment に承認者 (required reviewers) を付けるのを推奨します。
+- org / repo で `sub` の形をカスタマイズしている場合 (例: `repo:<owner>@<id>/<repo>@<id>:environment:<name>`) は、その形で書きます。owner の部分が GitHub の provider の入口 (`GITHUB_OWNER`、未指定なら `GITHUB_REPOSITORY` の owner) と違うと止まります。
+- `FACTORY_GITHUB_SUBJECTS` から消した subject の binding は、スクリプトでは外しません。手で外してください。
+
+### `tfc` から `github-actions` に移る場合
+
+- `BOOTSTRAP_RUNNER="github-actions"` と上の変数を足して `make bootstrap` を流すと、GitHub Actions 用の provider・成り代わりの binding・state 用バケットが足されます (既存のリソースは skip)。
+- Terraform Cloud 用の provider と、factory workspace への binding は**消しません**。`make bootstrap-check` が残っていることを知らせるので、Terraform Cloud を使わなくなったら無効にするか消してください。
+- 既に bootstrap 済みで `.env` 全体を用意し直したくない場合、バケットだけなら `make bootstrap-state-bucket` で作れます。
+
+## Terraform state bucket
+
+`BOOTSTRAP_STATE_BUCKET` を設定すると、`apply` (または `state-bucket` 単独) で bootstrap プロジェクトに state 用の GCS バケットを作ります。`github-actions` では必須、`tfc` では任意です。
+
+- 場所: `BOOTSTRAP_STATE_BUCKET_LOCATION` (既定 `asia-northeast1`)。作った後は変えられません (違う値のときは警告して既存のまま)
+- uniform bucket-level access・公開の禁止 (public access prevention)
+- 版の履歴 (object versioning)。state を前の版に戻せます
+- soft delete: `BOOTSTRAP_STATE_BUCKET_SOFT_DELETE_DAYS` 日 (既定 30。`0` で無効、それ以外は 7〜90)
+- 古い版の片付け (lifecycle): 現行でない版を `BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS` 日 (既定 90) 経ったら、また新しい版が `BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS` (既定 20) を超えたら消します。現行の版は消しません。`0` にした条件は付けません
+- IAM: 中身の読み書き (`roles/storage.objectAdmin`) を Factory SA にだけ付けます
+
+何度流しても同じ結果になります (既にあれば設定を合わせ直す)。lifecycle は毎回上の内容に置き換えるので、このバケット専用で使ってください。
+
+**注意**: bootstrap プロジェクトの Owner / Editor は、プロジェクトの権限を通して state を読めます。state には秘密の値が入ることがあるので、Owner / Editor を絞ってください。
 
 ## Options
 
@@ -155,8 +201,21 @@ scripts/bootstrap.sh --init=envrc
 | `BOOTSTRAP_BILLING_ACCOUNT_ID` | 紐付ける Billing Account ID |
 | `TERRAFORM_PROJECT_FACTORY_SA_ID` | Terraform 用 Service Account ID |
 | `WORKLOAD_IDENTITY_POOL_ID` | WIF Pool ID |
-| `WORKLOAD_IDENTITY_PROVIDER_ID` | WIF Provider ID |
+
+### 必須 (`BOOTSTRAP_RUNNER=tfc`、既定)
+
+| 変数名 | 説明 |
+|--------|------|
+| `WORKLOAD_IDENTITY_PROVIDER_ID` | Terraform Cloud 用 WIF Provider ID |
 | `TFC_ORGANIZATION_NAME` | Terraform Cloud Organization 名 |
+
+### 必須 (`BOOTSTRAP_RUNNER=github-actions`)
+
+| 変数名 | 説明 |
+|--------|------|
+| `FACTORY_GITHUB_SUBJECTS` | Factory SA に成り代われる job の OIDC `sub` (空白区切り) |
+| `BOOTSTRAP_STATE_BUCKET` | Terraform の state 用 GCS バケット名 |
+| `GITHUB_OWNER` または `GITHUB_REPOSITORY` | GitHub の provider が受け付ける owner (`GITHUB_OWNER` 未指定なら `GITHUB_REPOSITORY` の owner) |
 
 ### 必須 (いずれか一方)
 
@@ -175,6 +234,17 @@ scripts/bootstrap.sh --init=envrc
 | `WORKLOAD_IDENTITY_POOL_DISPLAY_NAME` | `Terraform Cloud` | Pool の表示名 |
 | `WORKLOAD_IDENTITY_PROVIDER_DISPLAY_NAME` | `Terraform Cloud` | Provider の表示名 |
 | `CONFIRM_BEFORE_APPLY` | `true` | `apply` 実行前に確認プロンプトを表示するか |
+| `BOOTSTRAP_RUNNER` | `tfc` | 誰が terraform を実行するか (`tfc` / `github-actions`) |
+
+### オプション (Terraform state bucket)
+
+| 変数名 | デフォルト | 説明 |
+|--------|-----------|------|
+| `BOOTSTRAP_STATE_BUCKET` | (なし) | 設定するとバケットを作る (`github-actions` では必須) |
+| `BOOTSTRAP_STATE_BUCKET_LOCATION` | `asia-northeast1` | 場所。作った後は変えられない |
+| `BOOTSTRAP_STATE_BUCKET_SOFT_DELETE_DAYS` | `30` | soft delete の日数 (`0` で無効、それ以外は 7〜90) |
+| `BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS` | `90` | 現行でない版を消すまでの日数 (`0` で消さない) |
+| `BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS` | `20` | 残す新しい版の数 (`0` で上限なし) |
 
 ### オプション (Budget)
 
@@ -188,7 +258,7 @@ scripts/bootstrap.sh --init=envrc
 | `BUDGET_SCOPE` | `project` | `project` (Bootstrap Project のみ監視) / `billing-account` (Billing Account 全体) |
 | `BUDGET_THRESHOLDS` | `0.1,0.3,0.5,0.9,1.0` | アラート閾値 (カンマ区切り、0.0〜1.0) |
 
-### オプション (Cloud Run router deploy 拡張)
+### オプション (Cloud Run router deploy 拡張、`BOOTSTRAP_RUNNER=tfc` のみ)
 
 `ENABLE_CLOUD_RUN_DEPLOY_SETUP="true"` を設定した場合のみ、cloud-run-router を GitHub Actions から Cloud Run にデプロイするための SA / WIF Provider を追加作成します。
 詳細は [Cloud Run router deploy 拡張](#cloud-run-router-deploy-拡張-opt-in) セクション参照。

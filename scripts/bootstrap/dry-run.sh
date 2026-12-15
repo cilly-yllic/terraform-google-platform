@@ -10,12 +10,17 @@ run_dry_run() {
     echo "[WARN]  .env file not found at ${ENV_FILE}. Showing current shell environment only."
   fi
 
+  # runner の値を先に確かめる (未知の値なら error で止まる)
+  bootstrap_runner > /dev/null
+  local runner
+  runner="$(bootstrap_runner)"
+
   echo ""
   echo "============================================"
-  echo " Required Variables"
+  echo " Required Variables (runner: ${runner})"
   echo "============================================"
-  local all_ok=true
-  for var in "${REQUIRED_VARS[@]}"; do
+  local all_ok=true var
+  while IFS= read -r var; do
     local val="${!var:-}"
     if [[ -n "${val}" ]]; then
       printf "  %-45s %s\n" "${var}" "$(mask_value "${val}")"
@@ -23,7 +28,19 @@ run_dry_run() {
       printf "  %-45s %s\n" "${var}" "** MISSING **"
       all_ok=false
     fi
-  done
+  done < <(required_vars)
+  if [[ "${runner}" == "github-actions" ]]; then
+    if [[ -n "${GITHUB_OWNER:-}" || -n "${GITHUB_REPOSITORY:-}" ]]; then
+      printf "  %-45s %s\n" "GITHUB_OWNER (or owner of GITHUB_REPOSITORY)" "$(github_owner)"
+    else
+      printf "  %-45s %s\n" "GITHUB_OWNER or GITHUB_REPOSITORY" "** MISSING **"
+      all_ok=false
+    fi
+  fi
+  if [[ "${runner}" != "tfc" && "${ENABLE_CLOUD_RUN_DEPLOY_SETUP:-false}" == "true" ]]; then
+    echo "  [ERROR] ENABLE_CLOUD_RUN_DEPLOY_SETUP=true is only for BOOTSTRAP_RUNNER=tfc."
+    all_ok=false
+  fi
 
   echo ""
   echo "============================================"
@@ -60,6 +77,14 @@ run_dry_run() {
   echo " Optional Variables"
   echo "============================================"
   local optional_vars=(
+    "BOOTSTRAP_RUNNER|Who runs terraform: 'tfc' (default) or 'github-actions'"
+    "BOOTSTRAP_STATE_BUCKET|GCS bucket for Terraform state (required for github-actions; optional for tfc)"
+    "BOOTSTRAP_STATE_BUCKET_LOCATION|State bucket location (default: ${STATE_BUCKET_DEFAULT_LOCATION})"
+    "BOOTSTRAP_STATE_BUCKET_SOFT_DELETE_DAYS|Soft delete retention days, 0 or 7-90 (default: ${STATE_BUCKET_DEFAULT_SOFT_DELETE_DAYS})"
+    "BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS|Delete noncurrent versions after N days, 0 = keep (default: ${STATE_BUCKET_DEFAULT_NONCURRENT_DAYS})"
+    "BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS|Keep at most N newer versions, 0 = no limit (default: ${STATE_BUCKET_DEFAULT_NONCURRENT_VERSIONS})"
+    "FACTORY_GITHUB_SUBJECTS|OIDC 'sub' values allowed to impersonate the Factory SA (required for github-actions)"
+    "GITHUB_OWNER|GitHub owner admitted by the GitHub WIF provider (default: owner of GITHUB_REPOSITORY)"
     "TERRAFORM_PROJECT_FACTORY_SA_DISPLAY_NAME|SA display name (default: Terraform Project Factory)"
     "WORKLOAD_IDENTITY_POOL_DISPLAY_NAME|Pool display name (default: Terraform Cloud)"
     "WORKLOAD_IDENTITY_PROVIDER_DISPLAY_NAME|Provider display name (default: Terraform Cloud)"

@@ -105,6 +105,8 @@ make bootstrap
 
 ### 5. Terraform Cloud 設定値の確認
 
+> Terraform Cloud を使わず GitHub Actions で terraform を実行する場合 (`BOOTSTRAP_RUNNER=github-actions`) は、この手順と Step 2 (TFC Setup) の代わりに [Bootstrap Guide の「GitHub Actions で実行する場合」](../project-bootstrap/bootstrap.md#github-actions-で実行する場合-bootstrap_runnergithub-actions) を参照してください。
+
 ```bash
 make bootstrap-print-env
 ```

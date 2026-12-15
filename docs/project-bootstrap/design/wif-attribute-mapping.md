@@ -97,6 +97,16 @@ TFC は `TFC_GCP_PROVIDER_AUDIENCE` 未設定時に `TFC_GCP_WORKLOAD_PROVIDER_N
 
 ---
 
+## GitHub Actions runner (`BOOTSTRAP_RUNNER=github-actions`)
+
+Terraform Cloud を使わない場合、上の Terraform Cloud 用 provider は作らず、GitHub Actions 用 provider (issuer `https://token.actions.githubusercontent.com`) を使います。
+
+- attribute mapping: `google.subject=assertion.sub`・`attribute.repository`・`attribute.repository_owner`・`attribute.ref`・`attribute.actor`・`attribute.workflow`
+- attribute condition: `assertion.repository_owner == "<GITHUB_OWNER>"` (入口のゲート)
+- Factory SA への binding: `FACTORY_GITHUB_SUBJECTS` の subject ごとに `principal://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/subject/<sub>`
+
+`terraform_workspace_kind` に当たる派生属性は使いません。Factory SA に成り代われる job を、`sub` (例: `repo:<owner>/<repo>:environment:<name>`) で 1 つずつ指定します。`attribute.repository` で repo 全体に付けると、PR のジョブや任意のブランチから成り代われてしまうためです。`pull_request` の subject はスクリプトが拒否します。
+
 ## 関連ドキュメント
 
 - [docs/bootstrap.md](../bootstrap.md) — bootstrap script の実行手順

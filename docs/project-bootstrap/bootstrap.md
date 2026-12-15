@@ -13,6 +13,8 @@
 
 Service Account Key JSON は一切作成しません。
 
+Terraform Cloud を使わず、GitHub Actions で terraform を実行して state を GCS に置く運用もできます (`BOOTSTRAP_RUNNER=github-actions`)。その場合は Terraform Cloud 用の provider の代わりに、GitHub Actions 用の provider・指定した job (subject) だけの成り代わり・state 用バケットを作ります。下の「[GitHub Actions で実行する場合](#github-actions-で実行する場合-bootstrap_runnergithub-actions)」を参照してください。
+
 ## 前提条件
 
 - `gcloud` CLI がインストール済みであること
@@ -89,7 +91,30 @@ GOOGLE_PROJECT=infra-bootstrap
 - `TFC_GCP_WORKLOAD_PROVIDER_NAME` → Workload Identity Provider の full name
 - `GOOGLE_PROJECT` → bootstrap Project ID
 
-## オプション拡張: cloud-run-router deploy リソース
+## GitHub Actions で実行する場合 (`BOOTSTRAP_RUNNER=github-actions`)
+
+`.env` に次を設定して `make bootstrap` を流します (値は例)。
+
+```bash
+BOOTSTRAP_RUNNER="github-actions"
+GITHUB_REPOSITORY="your-org/your-infra-repo"
+FACTORY_GITHUB_SUBJECTS="repo:your-org/your-infra-repo:environment:production"
+BOOTSTRAP_STATE_BUCKET="your-infra-bootstrap-tfstate"
+```
+
+`TFC_ORGANIZATION_NAME`・`WORKLOAD_IDENTITY_PROVIDER_ID` は要りません。作るもの:
+
+- GitHub Actions 用 OIDC provider (`GITHUB_WIF_PROVIDER_ID`、既定 `github-actions`。入口の条件は `repository_owner`)
+- `FACTORY_GITHUB_SUBJECTS` の subject ごとに、`terraform-project-factory` への `roles/iam.workloadIdentityUser` (`principal://…/subject/<sub>`)
+- state 用バケット (版の履歴・公開の禁止・soft delete・古い版の片付け・Factory SA にだけ `roles/storage.objectAdmin`)
+
+`make bootstrap-print-env` で、workflow に設定する値 (`GCP_WORKLOAD_IDENTITY_PROVIDER`・`GCP_FACTORY_SERVICE_ACCOUNT`・`BOOTSTRAP_STATE_BUCKET`) と、`google-github-actions/auth` と `backend "gcs"` の書き方の例が出ます。`make github-sync-apply` で、これらを消費側 repo の Secrets / Variables に同期できます。
+
+この runner では Cloud Run router 拡張 (Terraform Cloud の通知の中継) は使えません。複数の apply を順につなぐときは、workflow の job の依存 (`needs`) などで行ってください。
+
+詳しい変数・成り代わりの絞り方・`tfc` から移る手順は [scripts/README.md](../../scripts/README.md#runner-誰が-terraform-を実行するか) を参照してください。
+
+## オプション拡張: cloud-run-router deploy リソース (`BOOTSTRAP_RUNNER=tfc` のみ)
 
 `.env` で `ENABLE_CLOUD_RUN_DEPLOY_SETUP="true"` + `GITHUB_REPOSITORY="owner/repo"` を設定して再実行すると、cloud-run-router を GitHub Actions から Cloud Run にデプロイするためのリソースも同時に provision されます。
 

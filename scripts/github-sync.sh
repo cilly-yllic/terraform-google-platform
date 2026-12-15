@@ -34,26 +34,44 @@ error() { echo "[ERROR] $*" >&2; exit 1; }
 
 # ---- entry registry ------------------------------------------------------
 # "NAME|KIND|SOURCE"  KIND=var|secret  SOURCE=derived|manual|workflow
-ENTRIES=(
-  # bootstrap (infra) identity — 非機微なので Variable に統一 (旧 GCP_PROJECT_ID /
-  # GCP_PROJECT_NUMBER / PARENT_FOLDER_ID の重複を廃し BOOTSTRAP_* に集約)。
-  "BOOTSTRAP_PROJECT_ID|var|derived"
-  "BOOTSTRAP_PROJECT_NUMBER|var|derived"
-  "BOOTSTRAP_FOLDER_ID|var|derived"
-  "GH_APP_ID|var|manual"
+# BOOTSTRAP_RUNNER (tfc | github-actions) で中身が変わるので、load_env の後に
+# build_entries で組み立てる。
+ENTRIES=()
+build_entries() {
+  ENTRIES=(
+    # bootstrap (infra) identity — 非機微なので Variable に統一 (旧 GCP_PROJECT_ID /
+    # GCP_PROJECT_NUMBER / PARENT_FOLDER_ID の重複を廃し BOOTSTRAP_* に集約)。
+    "BOOTSTRAP_PROJECT_ID|var|derived"
+    "BOOTSTRAP_PROJECT_NUMBER|var|derived"
+    "BOOTSTRAP_FOLDER_ID|var|derived"
+    # Terraform の state を置くバケット (.env BOOTSTRAP_STATE_BUCKET。未設定なら SKIP)
+    "BOOTSTRAP_STATE_BUCKET|var|derived"
+    "GH_APP_ID|var|manual"
 
-  # deploy/WIF 用 (identity ではないので GCP_ のまま、Secret)
-  "GCP_WORKLOAD_IDENTITY_PROVIDER|secret|derived"
-  "GCP_DEPLOY_SERVICE_ACCOUNT|secret|derived"
-  "GCP_RUNTIME_SERVICE_ACCOUNT|secret|derived"
+    # deploy/WIF 用 (identity ではないので GCP_ のまま、Secret)
+    "GCP_WORKLOAD_IDENTITY_PROVIDER|secret|derived"
+  )
+  if [[ "${BOOTSTRAP_RUNNER}" == "github-actions" ]]; then
+    # GitHub Actions が terraform を実行する: Factory SA に成り代わる。
+    # TFC の token・通知 (cloud-run-router) は使わない。
+    ENTRIES+=(
+      "GCP_FACTORY_SERVICE_ACCOUNT|secret|derived"
+      "GH_APP_PRIVATE_KEY|secret|manual"
+    )
+  else
+    ENTRIES+=(
+      "GCP_DEPLOY_SERVICE_ACCOUNT|secret|derived"
+      "GCP_RUNTIME_SERVICE_ACCOUNT|secret|derived"
 
-  "GH_APP_PRIVATE_KEY|secret|manual"
-  "DEPLOY_WEBHOOK|secret|manual"
-  "TFC_TOKEN|secret|manual"
+      "GH_APP_PRIVATE_KEY|secret|manual"
+      "DEPLOY_WEBHOOK|secret|manual"
+      "TFC_TOKEN|secret|manual"
 
-  "CLOUD_RUN_WEBHOOK_URL|secret|workflow"
-  "TFC_NOTIFICATION_SECRET|secret|workflow"
-)
+      "CLOUD_RUN_WEBHOOK_URL|secret|workflow"
+      "TFC_NOTIFICATION_SECRET|secret|workflow"
+    )
+  fi
+}
 
 load_env() {
   [[ -f "${ENV_FILE}" ]] || error ".env not found at ${ENV_FILE}. Copy scripts/bootstrap.example.env to .env first."
@@ -74,6 +92,13 @@ load_env() {
   [[ "${GITHUB_REPOSITORY}" =~ ^[^/]+/[^/]+$ ]] || error "GITHUB_REPOSITORY must be 'owner/repo', got: ${GITHUB_REPOSITORY}"
   [[ -n "${BOOTSTRAP_PROJECT_ID:-}" ]] || error "BOOTSTRAP_PROJECT_ID is required in .env."
 
+  # runner (bootstrap と同じ。既定は tfc)
+  BOOTSTRAP_RUNNER="${BOOTSTRAP_RUNNER:-tfc}"
+  case "${BOOTSTRAP_RUNNER}" in
+    tfc|github-actions) ;;
+    *) error "BOOTSTRAP_RUNNER must be 'tfc' or 'github-actions', got: ${BOOTSTRAP_RUNNER}" ;;
+  esac
+
   # defaults (bootstrap.example.env と一致させる)
   WORKLOAD_IDENTITY_POOL_ID="${WORKLOAD_IDENTITY_POOL_ID:-terraform-cloud}"
   WORKLOAD_IDENTITY_PROVIDER_ID="${WORKLOAD_IDENTITY_PROVIDER_ID:-terraform-cloud}"
@@ -81,6 +106,9 @@ load_env() {
   CLOUD_RUN_DEPLOY_SA_ID="${CLOUD_RUN_DEPLOY_SA_ID:-cloud-run-router-deploy}"
   CLOUD_RUN_RUNTIME_SA_ID="${CLOUD_RUN_RUNTIME_SA_ID:-cloud-run-router-runtime}"
   ENABLE_CLOUD_RUN_DEPLOY_SETUP="${ENABLE_CLOUD_RUN_DEPLOY_SETUP:-false}"
+  TERRAFORM_PROJECT_FACTORY_SA_ID="${TERRAFORM_PROJECT_FACTORY_SA_ID:-terraform-project-factory}"
+
+  build_entries
 }
 
 check_prereqs() {
@@ -96,24 +124,31 @@ check_prereqs() {
 # invalid_target で落ちる。ここで実在チェックして不一致なら set 前に中止する。
 #   - pool: ${WORKLOAD_IDENTITY_POOL_ID}
 #   - provider: ${WORKLOAD_IDENTITY_PROVIDER_ID} (= Action B の TFC audience が使う provider)
-#   - ENABLE_CLOUD_RUN_DEPLOY_SETUP=true の時は github provider も検証
+#     (BOOTSTRAP_RUNNER=tfc のときだけ)
+#   - ENABLE_CLOUD_RUN_DEPLOY_SETUP=true または BOOTSTRAP_RUNNER=github-actions の時は github provider を検証
 verify_bootstrap_wif() {
   command -v gcloud >/dev/null 2>&1 || error "'gcloud' not found (WIF 検証に必要)。"
   local loc=global
   gcloud iam workload-identity-pools describe "${WORKLOAD_IDENTITY_POOL_ID}" \
     --project="${BOOTSTRAP_PROJECT_ID}" --location="${loc}" --format='value(state)' >/dev/null 2>&1 \
     || error "WIF pool '${WORKLOAD_IDENTITY_POOL_ID}' が ${BOOTSTRAP_PROJECT_ID} に見つかりません。.env の BOOTSTRAP_PROJECT_ID が正しいか / make bootstrap 済みか確認してください (stale な値だと誤った BOOTSTRAP_PROJECT_NUMBER を set してしまうため中止しました)。"
-  gcloud iam workload-identity-pools providers describe "${WORKLOAD_IDENTITY_PROVIDER_ID}" \
-    --workload-identity-pool="${WORKLOAD_IDENTITY_POOL_ID}" \
-    --project="${BOOTSTRAP_PROJECT_ID}" --location="${loc}" --format='value(state)' >/dev/null 2>&1 \
-    || error "WIF provider '${WORKLOAD_IDENTITY_PROVIDER_ID}' が ${BOOTSTRAP_PROJECT_ID} に見つかりません (Action B の audience に使われます)。BOOTSTRAP_PROJECT_ID を確認してください。"
-  if [[ "${ENABLE_CLOUD_RUN_DEPLOY_SETUP}" == "true" ]]; then
+  if [[ "${BOOTSTRAP_RUNNER}" == "tfc" ]]; then
+    gcloud iam workload-identity-pools providers describe "${WORKLOAD_IDENTITY_PROVIDER_ID}" \
+      --workload-identity-pool="${WORKLOAD_IDENTITY_POOL_ID}" \
+      --project="${BOOTSTRAP_PROJECT_ID}" --location="${loc}" --format='value(state)' >/dev/null 2>&1 \
+      || error "WIF provider '${WORKLOAD_IDENTITY_PROVIDER_ID}' が ${BOOTSTRAP_PROJECT_ID} に見つかりません (Action B の audience に使われます)。BOOTSTRAP_PROJECT_ID を確認してください。"
+  fi
+  if [[ "${ENABLE_CLOUD_RUN_DEPLOY_SETUP}" == "true" || "${BOOTSTRAP_RUNNER}" == "github-actions" ]]; then
     gcloud iam workload-identity-pools providers describe "${GITHUB_WIF_PROVIDER_ID}" \
       --workload-identity-pool="${WORKLOAD_IDENTITY_POOL_ID}" \
       --project="${BOOTSTRAP_PROJECT_ID}" --location="${loc}" --format='value(state)' >/dev/null 2>&1 \
       || error "GitHub WIF provider '${GITHUB_WIF_PROVIDER_ID}' が ${BOOTSTRAP_PROJECT_ID} に見つかりません (GCP_WORKLOAD_IDENTITY_PROVIDER に使われます)。"
   fi
-  info "WIF 検証 OK: ${BOOTSTRAP_PROJECT_ID} に pool='${WORKLOAD_IDENTITY_POOL_ID}' / provider='${WORKLOAD_IDENTITY_PROVIDER_ID}' が実在"
+  if [[ "${BOOTSTRAP_RUNNER}" == "tfc" ]]; then
+    info "WIF 検証 OK: ${BOOTSTRAP_PROJECT_ID} に pool='${WORKLOAD_IDENTITY_POOL_ID}' / provider='${WORKLOAD_IDENTITY_PROVIDER_ID}' が実在"
+  else
+    info "WIF 検証 OK: ${BOOTSTRAP_PROJECT_ID} に pool='${WORKLOAD_IDENTITY_POOL_ID}' / provider='${GITHUB_WIF_PROVIDER_ID}' が実在"
+  fi
 }
 
 # project number を memoize (gcloud 呼び出しは1回だけ)
@@ -149,8 +184,12 @@ set_desired() {
     BOOTSTRAP_FOLDER_ID)
       # サービス project の fallback 親 folder (= bootstrap/infra folder)。.env 値そのまま。
       if [[ -z "${BOOTSTRAP_FOLDER_ID:-}" ]]; then REASON="folder mode 未使用 (.env BOOTSTRAP_FOLDER_ID 空)"; else DESIRED="${BOOTSTRAP_FOLDER_ID}"; fi ;;
+    BOOTSTRAP_STATE_BUCKET)
+      if [[ -z "${BOOTSTRAP_STATE_BUCKET:-}" ]]; then REASON="state バケット未使用 (.env BOOTSTRAP_STATE_BUCKET 空)"; else DESIRED="${BOOTSTRAP_STATE_BUCKET}"; fi ;;
+    GCP_FACTORY_SERVICE_ACCOUNT)
+      DESIRED="${TERRAFORM_PROJECT_FACTORY_SA_ID}@${BOOTSTRAP_PROJECT_ID}.iam.gserviceaccount.com" ;;
     GCP_WORKLOAD_IDENTITY_PROVIDER)
-      if [[ "${ENABLE_CLOUD_RUN_DEPLOY_SETUP}" != "true" ]]; then REASON="ENABLE_CLOUD_RUN_DEPLOY_SETUP!=true (github WIF provider 未作成)"; else
+      if [[ "${ENABLE_CLOUD_RUN_DEPLOY_SETUP}" != "true" && "${BOOTSTRAP_RUNNER}" != "github-actions" ]]; then REASON="ENABLE_CLOUD_RUN_DEPLOY_SETUP!=true (github WIF provider 未作成)"; else
         DESIRED="projects/$(project_number)/locations/global/workloadIdentityPools/${WORKLOAD_IDENTITY_POOL_ID}/providers/${GITHUB_WIF_PROVIDER_ID}"; fi ;;
     GCP_DEPLOY_SERVICE_ACCOUNT)
       if [[ "${ENABLE_CLOUD_RUN_DEPLOY_SETUP}" != "true" ]]; then REASON="ENABLE_CLOUD_RUN_DEPLOY_SETUP!=true (deploy SA 未作成)"; else
@@ -331,7 +370,11 @@ ENVIRONMENT (.env から読む)
   GITHUB_REPOSITORY              orchestrator 同期先 repo (owner/repo, 必須)
   BOOTSTRAP_PROJECT_ID           infra プロジェクト ID (必須)
   BOOTSTRAP_FOLDER_ID            サービス project の fallback 親 folder (folder mode 時)
-  ENABLE_CLOUD_RUN_DEPLOY_SETUP  true の時のみ deploy/runtime SA + github WIF を導出
+  BOOTSTRAP_RUNNER               tfc (既定) | github-actions。github-actions では TFC_TOKEN・
+                                 TFC_NOTIFICATION_SECRET・cloud-run-router の値を扱わず、
+                                 GCP_WORKLOAD_IDENTITY_PROVIDER と GCP_FACTORY_SERVICE_ACCOUNT を導出
+  BOOTSTRAP_STATE_BUCKET         Terraform の state バケット (設定時のみ Variable に同期)
+  ENABLE_CLOUD_RUN_DEPLOY_SETUP  true の時のみ deploy/runtime SA + github WIF を導出 (tfc のみ)
   SERVICE_GITHUB_REPOS           サービス repo (deploy.yml が WIF で使う) を空白区切りで列挙。
                                  各 repo に BOOTSTRAP_PROJECT_NUMBER (Variable) を同期する。
                                  例: "your-org/example-service your-org/another-service"

@@ -48,13 +48,54 @@ CLOUD_RUN_DEPLOY_APIS=(
   secretmanager.googleapis.com
 )
 
+# --- APIs for the Terraform state bucket ---
+# BOOTSTRAP_STATE_BUCKET を指定したとき (state-bucket サブコマンド / apply) だけ有効化する。
+STATE_BUCKET_APIS=(
+  storage.googleapis.com
+)
+
+# --- Runner (誰が terraform を実行するか) ---
+# BOOTSTRAP_RUNNER で選ぶ。既定は tfc (従来どおり)。
+#   tfc            : Terraform Cloud (HCP Terraform) が実行する。TFC 用の OIDC provider を作り、
+#                    factory workspace に Factory SA への成り代わりを許す。
+#   github-actions : GitHub Actions が実行し、state は GCS に置く。TFC の provider は作らず、
+#                    GitHub Actions 用の provider と state 用バケットを作り、指定した subject
+#                    (FACTORY_GITHUB_SUBJECTS) にだけ Factory SA への成り代わりを許す。
+# 値の検証は runner.sh の bootstrap_runner() で行う。
+SUPPORTED_RUNNERS=(tfc github-actions)
+
+# --- Terraform state bucket の既定値 ---
+STATE_BUCKET_DEFAULT_LOCATION="asia-northeast1"
+STATE_BUCKET_DEFAULT_SOFT_DELETE_DAYS=30
+STATE_BUCKET_DEFAULT_NONCURRENT_DAYS=90
+STATE_BUCKET_DEFAULT_NONCURRENT_VERSIONS=20
+
 # --- Required environment variables ---
+# 全 runner 共通。runner ごとの追加分は下の配列で、runner.sh の required_vars() が合成する。
 REQUIRED_VARS=(
   BOOTSTRAP_PROJECT_ID
   BOOTSTRAP_PROJECT_NAME
   BOOTSTRAP_BILLING_ACCOUNT_ID
   TERRAFORM_PROJECT_FACTORY_SA_ID
   WORKLOAD_IDENTITY_POOL_ID
+)
+
+# BOOTSTRAP_RUNNER=tfc のときだけ必須
+TFC_REQUIRED_VARS=(
   WORKLOAD_IDENTITY_PROVIDER_ID
   TFC_ORGANIZATION_NAME
+)
+
+# BOOTSTRAP_RUNNER=github-actions のときだけ必須
+# (GITHUB_OWNER か GITHUB_REPOSITORY のどちらかも必須。check_required_vars で見る)
+GITHUB_ACTIONS_REQUIRED_VARS=(
+  FACTORY_GITHUB_SUBJECTS
+  BOOTSTRAP_STATE_BUCKET
+)
+
+# state-bucket サブコマンドが必須とするもの (apply 全体の変数は要らない)
+STATE_BUCKET_REQUIRED_VARS=(
+  BOOTSTRAP_PROJECT_ID
+  TERRAFORM_PROJECT_FACTORY_SA_ID
+  BOOTSTRAP_STATE_BUCKET
 )
