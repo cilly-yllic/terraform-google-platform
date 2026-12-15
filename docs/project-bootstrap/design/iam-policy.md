@@ -126,6 +126,33 @@ member: principalSet://.../attribute.terraform_workspace/{tfc_workspace_name}
 
 `{tfc_workspace_name}` は firebase-platform 側の workspace (`{service}-{env}`)。TFC Workspace から per-env SA を **直接 WIF** で impersonate する (二段 impersonation は使わない)。
 
+GitHub Actions で terraform を動かす場合は、`tfc_workspace_name` の代わりに (または移行の間は併せて) `github_actions_subjects` を指定する。subject ごとに次の束縛ができる。
+
+```text
+roles/iam.workloadIdentityUser
+member: principalSet://.../attribute.{github_actions_subject_attribute}/{subject}
+```
+
+- `{github_actions_subject_attribute}` の既定は `factory_subject`。`scripts/bootstrap.sh` の github-actions モードが作る provider は、この attribute に OIDC の `sub` を入れ、`event_name` が `pull_request` で始まるイベント (`pull_request`・`pull_request_target` など) では `sub` の代わりに `"pull_request"` を入れる。そのため、それらのイベントのジョブは、ここに並べた subject に一致しない ([wif-attribute-mapping.md](./wif-attribute-mapping.md))。
+- **前提 (重要)**: principalSet は「pool 全体のうち、この attribute がこの値のもの」を指し、provider を指定しない。同じ pool のほかの provider が、どの ID もこの attribute に写さないこと。別の attribute を使う場合も、`pull_request*` を同じように弾くこと (`assertion.sub` をそのまま写さない)。
+- `pull_request*` 以外のイベント (`workflow_run`・`issue_comment` など) は弾かない。信頼できないコードを動かしうるイベントは、承認者・ブランチを絞った GitHub の environment の subject (`repo:OWNER/REPO:environment:NAME`) で防ぐことを推奨する。
+- subject は、リポジトリで始まる形 (`repo:OWNER/REPO:...`、不変の ID 入りの `repo:OWNER@ID/REPO@ID:...`) だけを受け付ける。リポジトリで始まらないカスタマイズの subject は、同じ owner のほかのリポジトリでも作れうるため。形は組織・リポジトリの設定 (subject のカスタマイズ、2026-07-15 以降に作られたリポジトリの不変の ID など) で変わるので、実際のトークンの `sub` を確かめて並べる。`pull_request` を含むもの・重複も拒む。`google.subject` に写す provider では 127 バイトの上限もある (bootstrap.sh が検証する)。
+- `tfc_workspace_name` と `github_actions_subjects` の少なくとも一方が必要。`tfc_workspace_name` を外すと Terraform Cloud の束縛は消える (既存の state の束縛は `moved` で `workload_identity_user[0]` に移るので、指定したままなら差分は出ない)。
+
+### state 用バケット (`create_state_bucket = true` のときだけ)
+
+そのプロジェクトの terraform の state を、そのプロジェクトの中に置くためのバケット `<project_id>-tfstate` (`state_bucket_name` で変更可) を作る。設定は `scripts/bootstrap.sh state-bucket` と同じ。
+
+| 設定 | 値 |
+|---|---|
+| アクセス | uniform bucket-level access・public access prevention `enforced` |
+| 版 | versioning 有効。古い版は「noncurrent になって 90 日たち、かつ新しい版が 20 以上ある」ものだけ消す (1 つの規則の AND。`state_bucket_noncurrent_days`・`state_bucket_num_newer_versions`。両方 0 で全部残す。片方だけ 0 は不可) |
+| soft delete | 30 日 (`state_bucket_soft_delete_days`。0 か 7〜90) |
+| 削除 | `force_destroy = false`。state が残っている間はバケットを消せない |
+| IAM | per-env SA に `roles/storage.objectAdmin` |
+
+モジュールの google provider の下限は 5.41 (もともと `google_project.deletion_policy` が 5.41 以降を必要としていたので、書いてある下限 5.0 を実態に合わせた。`soft_delete_policy` は 5.22 以降なので下限は変わらない。google 5.40.0 では validate が通らず、5.41.0 では通ることを確かめた)。
+
 ---
 
 ## 4. セキュリティモデル要約

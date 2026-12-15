@@ -28,11 +28,35 @@ run_check() {
     info "Workload Identity Pool ${WORKLOAD_IDENTITY_POOL_ID} does not exist (will be created on apply)."
   fi
 
-  info "Checking Workload Identity Provider ${WORKLOAD_IDENTITY_PROVIDER_ID}..."
-  if project_exists && pool_exists && provider_exists; then
-    info "Workload Identity Provider ${WORKLOAD_IDENTITY_PROVIDER_ID} exists."
+  if is_tfc_runner; then
+    info "Checking Workload Identity Provider ${WORKLOAD_IDENTITY_PROVIDER_ID}..."
+    if project_exists && pool_exists && provider_exists; then
+      info "Workload Identity Provider ${WORKLOAD_IDENTITY_PROVIDER_ID} exists."
+    else
+      info "Workload Identity Provider ${WORKLOAD_IDENTITY_PROVIDER_ID} does not exist (will be created on apply)."
+    fi
   else
-    info "Workload Identity Provider ${WORKLOAD_IDENTITY_PROVIDER_ID} does not exist (will be created on apply)."
+    info "Checking GitHub WIF Provider $(github_provider_id) (owner: $(github_owner))..."
+    if project_exists && pool_exists && github_provider_exists; then
+      info "GitHub WIF Provider $(github_provider_id) exists."
+    else
+      info "GitHub WIF Provider $(github_provider_id) does not exist (will be created on apply)."
+    fi
+    info "Factory SA impersonation will be granted to: ${FACTORY_GITHUB_SUBJECTS}"
+    # tfc から移ってきた場合、TFC 用の provider が残っていることがある。このスクリプトは消さない。
+    local tfc_provider="${WORKLOAD_IDENTITY_PROVIDER_ID:-terraform-cloud}"
+    if project_exists && pool_exists && gcloud iam workload-identity-pools providers describe "${tfc_provider}" \
+      --project="${BOOTSTRAP_PROJECT_ID}" --location="global" \
+      --workload-identity-pool="${WORKLOAD_IDENTITY_POOL_ID}" &>/dev/null; then
+      echo "[WARN]  Terraform Cloud provider '${tfc_provider}' still exists in pool ${WORKLOAD_IDENTITY_POOL_ID}. This script does not remove it." >&2
+      echo "[WARN]  When you no longer use Terraform Cloud, disable it: gcloud iam workload-identity-pools providers update-oidc ${tfc_provider} --workload-identity-pool=${WORKLOAD_IDENTITY_POOL_ID} --location=global --project=${BOOTSTRAP_PROJECT_ID} --disabled" >&2
+    fi
+  fi
+
+  if [[ -n "${BOOTSTRAP_STATE_BUCKET:-}" ]]; then
+    report_state_bucket
+  else
+    info "BOOTSTRAP_STATE_BUCKET not set. State bucket creation will be skipped on apply."
   fi
 
   if [[ -n "${BUDGET_AMOUNT:-}" ]]; then

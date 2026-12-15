@@ -33,6 +33,14 @@ resource "google_project_service" "bootstrap" {
   service                    = each.value
   disable_on_destroy         = false
   disable_dependent_services = false
+
+  # 変数どうしの組み合わせは variable の validation では見られない (Terraform 1.9 未満) ので、ここで確かめる
+  lifecycle {
+    precondition {
+      condition     = var.tfc_workspace_name != null || length(var.github_actions_subjects) > 0
+      error_message = "At least one of tfc_workspace_name or github_actions_subjects must be set, otherwise nothing can impersonate the Terraform SA."
+    }
+  }
 }
 
 module "service_account" {
@@ -55,4 +63,84 @@ module "iam" {
   bootstrap_project_number  = var.bootstrap_project_number
   workload_identity_pool_id = var.workload_identity_pool_id
   tfc_workspace_name        = var.tfc_workspace_name
+
+  github_actions_subjects          = var.github_actions_subjects
+  github_actions_subject_attribute = var.github_actions_subject_attribute
+}
+
+# ---------------------------------------------------------------------------
+# Terraform state bucket (create_state_bucket = true のときだけ)
+#
+# そのプロジェクトの terraform の state を、そのプロジェクトの中に置くためのバケット。
+# force_destroy = false なので、state が残っている間はバケットを消せない (project ごと消すときも
+# 先に中身を片付ける必要がある)。scripts/bootstrap.sh の state-bucket と同じ設定にそろえる。
+# ---------------------------------------------------------------------------
+
+locals {
+  state_bucket_name      = coalesce(var.state_bucket_name, "${var.project_id}-tfstate")
+  state_bucket_lifecycle = var.state_bucket_noncurrent_days > 0 && var.state_bucket_num_newer_versions > 0
+}
+
+resource "google_project_service" "state_bucket" {
+  count = var.create_state_bucket ? 1 : 0
+
+  project                    = module.project.project_id
+  service                    = "storage.googleapis.com"
+  disable_on_destroy         = false
+  disable_dependent_services = false
+}
+
+resource "google_storage_bucket" "state" {
+  count = var.create_state_bucket ? 1 : 0
+
+  project                     = module.project.project_id
+  name                        = local.state_bucket_name
+  location                    = var.state_bucket_location
+  storage_class               = "STANDARD"
+  uniform_bucket_level_access = true
+  public_access_prevention    = "enforced"
+  force_destroy               = false
+  labels                      = var.labels
+
+  versioning {
+    enabled = true
+  }
+
+  soft_delete_policy {
+    retention_duration_seconds = var.state_bucket_soft_delete_days * 86400
+  }
+
+  # 古い版は「noncurrent になって N 日たち、かつ新しい版が M 以上ある」ものだけ消す (1 つの規則の AND)。
+  # 今の版 (live) は消さない
+  dynamic "lifecycle_rule" {
+    for_each = local.state_bucket_lifecycle ? [1] : []
+    content {
+      action {
+        type = "Delete"
+      }
+      condition {
+        with_state                 = "ARCHIVED"
+        days_since_noncurrent_time = var.state_bucket_noncurrent_days
+        num_newer_versions         = var.state_bucket_num_newer_versions
+      }
+    }
+  }
+
+  lifecycle {
+    # 片方だけ 0 にすると、もう片方の条件だけで古い版が消える。両方 0 (全部残す) か両方正の数に限る
+    precondition {
+      condition     = (var.state_bucket_noncurrent_days == 0) == (var.state_bucket_num_newer_versions == 0)
+      error_message = "Set both state_bucket_noncurrent_days and state_bucket_num_newer_versions to 0 (keep every version), or both to positive numbers."
+    }
+  }
+
+  depends_on = [google_project_service.state_bucket]
+}
+
+resource "google_storage_bucket_iam_member" "state_terraform_sa" {
+  count = var.create_state_bucket ? 1 : 0
+
+  bucket = google_storage_bucket.state[0].name
+  role   = "roles/storage.objectAdmin"
+  member = "serviceAccount:${module.service_account.email}"
 }

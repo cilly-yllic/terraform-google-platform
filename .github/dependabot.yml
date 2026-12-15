@@ -1,0 +1,55 @@
+# Dependabot のバージョン更新の設定。
+# - 公開から 7 日たった版だけを提案する（cooldown）。出たばかりの版を避け、サプライチェーンの事故に巻き込まれにくくする
+# - 週 1 回、パッケージごとに 1 本の PR にまとめる（メジャーは別の PR）
+# - actions/* は dist/ を同梱している。依存の更新の PR では `npm run build` で dist/ を作り直してから
+#   マージする（CI の `dist/ up to date` が落ちる）
+# - Terraform のモジュール（modules/）の provider は、利用者側の lock ファイルで固定する前提なので対象にしない
+version: 2
+updates:
+  - package-ecosystem: npm
+    directories:
+      - "/"
+      - "/cloud-run-router"
+      - "/actions/dispatch-firebase-platform"
+      - "/actions/dispatch-project-bootstrap"
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    open-pull-requests-limit: 5
+    # @types/node は実行環境（Action の node24・router の node:24）のメジャーに合わせる。
+    # 実行環境を上げるときに手で上げる（型だけ先に上げると、無い API が型の上で使えてしまう）
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
+    labels:
+      - dependencies
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      npm-minor-and-patch:
+        update-types:
+          - minor
+          - patch
+      npm-major:
+        update-types:
+          - major
+
+  - package-ecosystem: github-actions
+    directory: "/"
+    schedule:
+      interval: weekly
+      day: monday
+      timezone: Asia/Tokyo
+    cooldown:
+      default-days: 7
+    labels:
+      - dependencies
+    commit-message:
+      prefix: "chore(deps)"
+    groups:
+      github-actions:
+        patterns:
+          - "*"

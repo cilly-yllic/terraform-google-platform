@@ -9,7 +9,7 @@
   },
   "main": "dist/index.js",
   "scripts": {
-    "build": "ncc build src/index.ts -o dist --source-map --license licenses.txt",
+    "build": "rm -rf .ts-build && tsc --outDir .ts-build --inlineSources && node scripts/compose-sourcemap.mjs strip && ncc build .ts-build/src/index.js -o dist --source-map --license licenses.txt && node scripts/compose-sourcemap.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "eslint 'src/**/*.ts' 'lib/**/*.ts'",
     "test": "vitest run"
@@ -21,9 +21,11 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.19.1",
+    "@jridgewell/remapping": "^2.3.5",
+    "@jridgewell/sourcemap-codec": "^1.6.0",
+    "@types/node": "^24.19.4",
     "@vercel/ncc": "^0.45.0",
-    "typescript": "^5.9.3",
-    "vitest": "^5.0.3"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   }
 }
