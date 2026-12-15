@@ -34,9 +34,86 @@ attribute.ref=assertion.ref,\
 attribute.actor=assertion.actor,\
 attribute.workflow=assertion.workflow"
   if is_github_actions_runner; then
-    mapping="${mapping},attribute.factory_subject=assertion.event_name.startsWith(\"pull_request\") ? \"pull_request\" : assertion.sub"
+    mapping="${mapping},attribute.factory_subject=$(factory_subject_expression)"
   fi
   echo "${mapping}"
+}
+
+factory_subject_expression() {
+  echo 'assertion.event_name.startsWith("pull_request") ? "pull_request" : assertion.sub'
+}
+
+# provider の今の attribute.factory_subject の式を返す (無ければ空)。
+# 読めなければ error で止める (確かめずに Factory SA の binding を付けないため)。
+current_factory_subject_expression() {
+  local lines line key value
+  lines="$(gcloud iam workload-identity-pools providers describe "$(github_provider_id)" \
+    --project="${BOOTSTRAP_PROJECT_ID}" \
+    --location="global" \
+    --workload-identity-pool="${WORKLOAD_IDENTITY_POOL_ID}" \
+    --format="flattened(attributeMapping)")" \
+    || error "Failed to read the attribute mapping of $(github_provider_id)."
+  while IFS= read -r line; do
+    key="${line%%:*}"
+    if [[ "${key}" == "attributeMapping.attribute.factory_subject" ]]; then
+      value="${line#*:}"
+      value="${value#"${value%%[![:space:]]*}"}"
+      echo "${value}"
+      return
+    fi
+  done <<< "${lines}"
+}
+
+# github-actions の runner で、既存の provider の mapping に attribute.factory_subject を
+# 正しい式で入れる。ほかの属性は今の式のまま残す (update-oidc は mapping 全体を置き換えるので、
+# 今の mapping を読んで組み立て直す)。最後に読み直して、正しい式でなければ止める。
+reconcile_factory_subject_mapping() {
+  local expected current
+  expected="$(factory_subject_expression)"
+  current="$(current_factory_subject_expression)"
+  if [[ "${current}" == "${expected}" ]]; then
+    info "  attribute.factory_subject of $(github_provider_id) is up to date."
+    return
+  fi
+
+  if [[ -n "${current}" ]]; then
+    info "  attribute.factory_subject of $(github_provider_id) differs (${current}). Replacing it..."
+  else
+    info "  Adding attribute.factory_subject to the attribute mapping of $(github_provider_id)..."
+  fi
+
+  local lines line key value rebuilt=""
+  lines="$(gcloud iam workload-identity-pools providers describe "$(github_provider_id)" \
+    --project="${BOOTSTRAP_PROJECT_ID}" \
+    --location="global" \
+    --workload-identity-pool="${WORKLOAD_IDENTITY_POOL_ID}" \
+    --format="flattened(attributeMapping)")" \
+    || error "Failed to read the attribute mapping of $(github_provider_id)."
+  while IFS= read -r line; do
+    [[ -z "${line}" ]] && continue
+    key="${line%%:*}"
+    key="${key#attributeMapping.}"
+    value="${line#*:}"
+    value="${value#"${value%%[![:space:]]*}"}"
+    [[ "${key}" == "attribute.factory_subject" ]] && continue
+    if [[ "${value}" == *,* ]]; then
+      error "Cannot rebuild the attribute mapping of $(github_provider_id): '${key}' contains a comma. Add attribute.factory_subject=$(factory_subject_expression) manually."
+    fi
+    rebuilt="${rebuilt:+${rebuilt},}${key}=${value}"
+  done <<< "${lines}"
+
+  gcloud iam workload-identity-pools providers update-oidc "$(github_provider_id)" \
+    --project="${BOOTSTRAP_PROJECT_ID}" \
+    --location="global" \
+    --workload-identity-pool="${WORKLOAD_IDENTITY_POOL_ID}" \
+    --attribute-mapping="${rebuilt},attribute.factory_subject=${expected}" > /dev/null
+
+  current="$(current_factory_subject_expression)"
+  if [[ "${current}" != "${expected}" ]]; then
+    error "attribute.factory_subject of $(github_provider_id) is still '${current}' after the update. Not granting Factory SA access."
+  fi
+  info "  Attribute mapping updated."
+  propagate_sleep low "WIF provider mapping to be visible before SA binding"
 }
 
 create_github_wif_provider() {
@@ -65,25 +142,9 @@ create_github_wif_provider() {
     else
       info "GitHub WIF Provider $(github_provider_id) already exists with expected condition."
     fi
-    # github-actions の runner では、派生属性 factory_subject が無ければ mapping を張り替える
-    # (既存の属性は同じ式のまま残し、factory_subject を足すだけ)。
+    # github-actions の runner では、派生属性 factory_subject を正しい式にそろえる。
     if is_github_actions_runner; then
-      local current_mapping
-      current_mapping="$(gcloud iam workload-identity-pools providers describe "$(github_provider_id)" \
-        --project="${BOOTSTRAP_PROJECT_ID}" \
-        --location="global" \
-        --workload-identity-pool="${WORKLOAD_IDENTITY_POOL_ID}" \
-        --format="value(attributeMapping)" 2>/dev/null || true)"
-      if [[ "${current_mapping}" != *"attribute.factory_subject"* ]]; then
-        info "  Adding attribute.factory_subject to the attribute mapping of $(github_provider_id)..."
-        gcloud iam workload-identity-pools providers update-oidc "$(github_provider_id)" \
-          --project="${BOOTSTRAP_PROJECT_ID}" \
-          --location="global" \
-          --workload-identity-pool="${WORKLOAD_IDENTITY_POOL_ID}" \
-          --attribute-mapping="$(github_provider_attribute_mapping)" > /dev/null
-        info "  Attribute mapping updated."
-        propagate_sleep low "WIF provider mapping to be visible before SA binding"
-      fi
+      reconcile_factory_subject_mapping
     fi
     return
   fi

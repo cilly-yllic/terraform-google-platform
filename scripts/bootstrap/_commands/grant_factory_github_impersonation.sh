@@ -41,9 +41,17 @@ grant_factory_github_impersonation() {
   done
 
   # 一覧から消えた subject の binding を外す (このスクリプトが付ける形のものだけ)。
-  local managed_prefix current d found
+  # policy が読めなければ止める (読めないまま「外した」と報告しない)。
+  local managed_prefix current d found members
   managed_prefix="principalSet://iam.googleapis.com/projects/${project_number}/locations/global/workloadIdentityPools/${WORKLOAD_IDENTITY_POOL_ID}/attribute.factory_subject/"
+  members="$(gcloud iam service-accounts get-iam-policy "$(sa_email)" \
+    --project="${BOOTSTRAP_PROJECT_ID}" \
+    --flatten="bindings[].members" \
+    --filter="bindings.role=roles/iam.workloadIdentityUser" \
+    --format="value(bindings.members)")" \
+    || error "Failed to read the IAM policy of $(sa_email). Bindings for subjects removed from FACTORY_GITHUB_SUBJECTS were NOT revoked."
   while IFS= read -r current; do
+    [[ -z "${current}" ]] && continue
     [[ "${current}" == "${managed_prefix}"* ]] || continue
     found=false
     for d in "${desired[@]}"; do
@@ -60,11 +68,7 @@ grant_factory_github_impersonation() {
         --member="${current}" \
         --quiet > /dev/null
     fi
-  done < <(gcloud iam service-accounts get-iam-policy "$(sa_email)" \
-    --project="${BOOTSTRAP_PROJECT_ID}" \
-    --flatten="bindings[].members" \
-    --filter="bindings.role=roles/iam.workloadIdentityUser" \
-    --format="value(bindings.members)")
+  done <<< "${members}"
 
   info "Factory SA impersonation reconciled to: ${FACTORY_GITHUB_SUBJECTS}"
 }
