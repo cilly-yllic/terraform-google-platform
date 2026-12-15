@@ -176,6 +176,27 @@ dispatch Action は、知っている key だけを terraform に渡す。Action
 
 ---
 
+## v2.6.0 (2026-12-16)
+
+### Features
+- `project-bootstrap`: `github_actions_plan_subjects` + `plan_service_account_id` create an optional read-only SA for `terraform plan` in the target project (`plan_project_roles`, default `roles/viewer` and `roles/iam.securityReviewer`; only a fixed allowlist of predefined read-only roles is accepted). It gets `roles/storage.objectViewer` on the state bucket when `create_state_bucket = true`. A workflow can show the plan without approval (run it with `-lock=false`) and keep the approval for the apply job, which impersonates the Terraform SA. New outputs `plan_service_account_email` and `github_plan_wif_principals`. See [iam-policy.md](../project-bootstrap/design/iam-policy.md).
+
+### Upgrade notes
+- Opt-in. Without `github_actions_plan_subjects` nothing changes.
+- A subject may not be in both `github_actions_subjects` and `github_actions_plan_subjects`. Use a separate environment for the plan job.
+- The plan subject can read every object in the state bucket (all prefixes and old versions; state may hold secrets) and whatever the roles read without approval: `roles/viewer` reads API key strings, logs and data in some services (Firestore, BigQuery), and `roles/iam.securityReviewer` reads all IAM policies (Secret Manager payloads are not readable). Restrict the plan environment to trusted branches. A stack whose refresh needs more than the allowlisted roles cannot use the plan SA.
+
+<details><summary>Ja</summary>
+
+- `project-bootstrap`: `github_actions_plan_subjects` と `plan_service_account_id` で、対象のプロジェクトに `terraform plan` 用の読むだけの SA を作れる（任意）。ロールは `plan_project_roles`（既定は `roles/viewer` と `roles/iam.securityReviewer`。決まった読むだけの定義済みロールだけを受け付ける）。`create_state_bucket = true` なら、state のバケットに `roles/storage.objectViewer` が付く。plan は承認なし（`-lock=false` で動かす）、apply だけ承認つきのジョブが terraform の SA で動かす、という形にできる。出力 `plan_service_account_email`・`github_plan_wif_principals` を足した。[iam-policy.md](../project-bootstrap/design/iam-policy.md) 参照。
+- opt-in。`github_actions_plan_subjects` を書かなければ何も変わらない。
+- 同じ subject を `github_actions_subjects` と `github_actions_plan_subjects` の両方には書けない。plan のジョブは別の environment にする。
+- plan の subject は、承認なしで state のバケットの中身全部（ほかの prefix・古い版も。state には秘密の値が入りうる）と、ロールで読めるもの（`roles/viewer` は API キーの文字列・ログ・Firestore・BigQuery などのデータ、`roles/iam.securityReviewer` は IAM のポリシー全部。Secret Manager の値は読めない）を読める。plan の environment は信頼できるブランチに絞る。決まったロールで refresh できない stack では plan 用 SA を使えない。
+
+</details>
+
+---
+
 ## v2.4.0 (2026-12-16)
 
 ### Features
@@ -460,26 +481,5 @@ Stack new releases on top of this template as they happen.
 <details><summary>Ja</summary>
 
 実際の breaking change が発生した際にこのテンプレートを上に積む形で運用する。
-
-</details>
-
----
-
-## v2.6.0 (2026-12-16)
-
-### Features
-- `project-bootstrap`: `github_actions_plan_subjects` + `plan_service_account_id` create an optional read-only SA for `terraform plan` in the target project (`plan_project_roles`, default `roles/viewer` and `roles/iam.securityReviewer`; only a fixed allowlist of predefined read-only roles is accepted). It gets `roles/storage.objectViewer` on the state bucket when `create_state_bucket = true`. A workflow can show the plan without approval (run it with `-lock=false`) and keep the approval for the apply job, which impersonates the Terraform SA. New outputs `plan_service_account_email` and `github_plan_wif_principals`. See [iam-policy.md](../project-bootstrap/design/iam-policy.md).
-
-### Upgrade notes
-- Opt-in. Without `github_actions_plan_subjects` nothing changes.
-- A subject may not be in both `github_actions_subjects` and `github_actions_plan_subjects`. Use a separate environment for the plan job.
-- The plan subject can read every object in the state bucket (all prefixes and old versions; state may hold secrets) and whatever the roles read without approval: `roles/viewer` reads API key strings, logs and data in some services (Firestore, BigQuery), and `roles/iam.securityReviewer` reads all IAM policies (Secret Manager payloads are not readable). Restrict the plan environment to trusted branches. A stack whose refresh needs more than the allowlisted roles cannot use the plan SA.
-
-<details><summary>Ja</summary>
-
-- `project-bootstrap`: `github_actions_plan_subjects` と `plan_service_account_id` で、対象のプロジェクトに `terraform plan` 用の読むだけの SA を作れる（任意）。ロールは `plan_project_roles`（既定は `roles/viewer` と `roles/iam.securityReviewer`。決まった読むだけの定義済みロールだけを受け付ける）。`create_state_bucket = true` なら、state のバケットに `roles/storage.objectViewer` が付く。plan は承認なし（`-lock=false` で動かす）、apply だけ承認つきのジョブが terraform の SA で動かす、という形にできる。出力 `plan_service_account_email`・`github_plan_wif_principals` を足した。[iam-policy.md](../project-bootstrap/design/iam-policy.md) 参照。
-- opt-in。`github_actions_plan_subjects` を書かなければ何も変わらない。
-- 同じ subject を `github_actions_subjects` と `github_actions_plan_subjects` の両方には書けない。plan のジョブは別の environment にする。
-- plan の subject は、承認なしで state のバケットの中身全部（ほかの prefix・古い版も。state には秘密の値が入りうる）と、ロールで読めるもの（`roles/viewer` は API キーの文字列・ログ・Firestore・BigQuery などのデータ、`roles/iam.securityReviewer` は IAM のポリシー全部。Secret Manager の値は読めない）を読める。plan の environment は信頼できるブランチに絞る。決まったロールで refresh できない stack では plan 用 SA を使えない。
 
 </details>
