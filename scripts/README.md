@@ -85,10 +85,12 @@ make bootstrap-state-bucket # -> scripts/bootstrap.sh state-bucket
 ### `github-actions` の成り代わりの絞り方
 
 - `FACTORY_GITHUB_SUBJECTS` には、GitHub Actions の OIDC token の `sub` をそのまま空白区切りで書きます (例: `repo:your-org/your-infra-repo:environment:production`)。
-- binding は `principal://…/subject/<sub>` で、subject ごとに付けます。repo 全体 (`attribute.repository`) には付けません。PR のジョブや任意のブランチから、強い権限を持つ Factory SA に成り代われないようにするためです。
-- `pull_request` の subject は拒否します。environment ではない subject (`ref:` など) には警告を出します。environment に承認者 (required reviewers) を付けるのを推奨します。
+- binding は、GitHub の provider に足す派生属性 `attribute.factory_subject` で、subject ごとに付けます (`principalSet://…/attribute.factory_subject/<sub>`)。repo 全体 (`attribute.repository`) には付けません。任意のブランチやワークフローから、強い権限を持つ Factory SA に成り代われないようにするためです。
+- **PR のジョブは成り代われません。** environment を使う job は、PR から動いても `sub` が `repo:<owner>/<repo>:environment:<name>` になり、`sub` だけでは見分けられません。そこで `attribute.factory_subject` は、PR 系のイベント (`event_name` が `pull_request` で始まるもの) の token では `pull_request` という値になり、どの binding にも当たらないようにしています。
+- `pull_request` を含む subject は拒否します。environment ではない subject (`ref:` など) には警告を出します。environment に承認者 (required reviewers) とデプロイ元のブランチの制限を付けるのを推奨します。
 - org / repo で `sub` の形をカスタマイズしている場合 (例: `repo:<owner>@<id>/<repo>@<id>:environment:<name>`) は、その形で書きます。owner の部分が GitHub の provider の入口 (`GITHUB_OWNER`、未指定なら `GITHUB_REPOSITORY` の owner) と違うと止まります。
-- `FACTORY_GITHUB_SUBJECTS` から消した subject の binding は、スクリプトでは外しません。手で外してください。
+- `FACTORY_GITHUB_SUBJECTS` が正本です。`apply` のたびに、`attribute.factory_subject` の形の binding のうち一覧に無いものを外します。ほかの形の binding (Terraform Cloud の factory workspace など) には触りません。
+- 既に GitHub の provider がある場合 (Cloud Run router 拡張で作ったものなど) は、`attribute.factory_subject` を mapping に足します。ほかの属性はそのままです。
 
 ### `tfc` から `github-actions` に移る場合
 

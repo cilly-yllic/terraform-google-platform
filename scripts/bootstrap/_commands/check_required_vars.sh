@@ -19,10 +19,6 @@ check_required_vars() {
     error "Missing required environment variables (runner=${runner}): ${missing[*]}"
   fi
 
-  if [[ -n "${GITHUB_REPOSITORY:-}" && ! "${GITHUB_REPOSITORY}" =~ ^[^/]+/[^/]+$ ]]; then
-    error "GITHUB_REPOSITORY must be in 'owner/repo' format, got: ${GITHUB_REPOSITORY}"
-  fi
-
   # Cloud Run deploy opt-in には GITHUB_REPOSITORY が必須
   # (WIF Provider の attribute condition で repo を絞り込むため)。
   if [[ "${ENABLE_CLOUD_RUN_DEPLOY_SETUP:-false}" == "true" ]]; then
@@ -34,11 +30,17 @@ check_required_vars() {
     if [[ -z "${GITHUB_REPOSITORY:-}" ]]; then
       error "GITHUB_REPOSITORY is required when ENABLE_CLOUD_RUN_DEPLOY_SETUP=true (format: owner/repo)"
     fi
+    if [[ ! "${GITHUB_REPOSITORY}" =~ ^[^/]+/[^/]+$ ]]; then
+      error "GITHUB_REPOSITORY must be in 'owner/repo' format, got: ${GITHUB_REPOSITORY}"
+    fi
   fi
 
   if [[ "${runner}" == "github-actions" ]]; then
     if [[ -z "${GITHUB_OWNER:-}" && -z "${GITHUB_REPOSITORY:-}" ]]; then
       error "GITHUB_OWNER or GITHUB_REPOSITORY is required when BOOTSTRAP_RUNNER=github-actions (the GitHub WIF provider admits tokens of this owner only)"
+    fi
+    if [[ -z "${GITHUB_OWNER:-}" && ! "${GITHUB_REPOSITORY}" =~ ^[^/]+/[^/]+$ ]]; then
+      error "GITHUB_REPOSITORY must be in 'owner/repo' format, got: ${GITHUB_REPOSITORY}"
     fi
     check_factory_github_subjects
   fi
@@ -58,6 +60,8 @@ check_required_vars() {
 # もあるので、形は緩く見て、次だけを止める:
 #   - `repo:` で始まらない
 #   - pull_request の subject (PR のジョブから Factory SA に成り代われてしまう)
+#     (environment の subject でも PR のジョブは同じ sub になりうる。それは provider の
+#      派生属性 factory_subject で塞ぐ。create_github_wif_provider.sh 参照)
 #   - owner が provider の入口 (GITHUB_OWNER / GITHUB_REPOSITORY の owner) と違う
 check_factory_github_subjects() {
   local owner subject subject_owner
@@ -66,6 +70,9 @@ check_factory_github_subjects() {
   for subject in ${FACTORY_GITHUB_SUBJECTS}; do
     if [[ "${subject}" != repo:* ]]; then
       error "FACTORY_GITHUB_SUBJECTS: '${subject}' must start with 'repo:' (the OIDC 'sub' claim, e.g. repo:<owner>/<repo>:environment:<name>)"
+    fi
+    if [[ ${#subject} -gt 127 ]]; then
+      error "FACTORY_GITHUB_SUBJECTS: '${subject}' is longer than 127 bytes (the limit of google.subject)."
     fi
     if [[ "${subject}" == *pull_request* ]]; then
       error "FACTORY_GITHUB_SUBJECTS: '${subject}' is a pull_request subject. Do not let PR jobs impersonate the Factory SA."

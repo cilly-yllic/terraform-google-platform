@@ -105,7 +105,7 @@ BOOTSTRAP_STATE_BUCKET="your-infra-bootstrap-tfstate"
 `TFC_ORGANIZATION_NAME`・`WORKLOAD_IDENTITY_PROVIDER_ID` は要りません。作るもの:
 
 - GitHub Actions 用 OIDC provider (`GITHUB_WIF_PROVIDER_ID`、既定 `github-actions`。入口の条件は `repository_owner`)
-- `FACTORY_GITHUB_SUBJECTS` の subject ごとに、`terraform-project-factory` への `roles/iam.workloadIdentityUser` (`principal://…/subject/<sub>`)
+- `FACTORY_GITHUB_SUBJECTS` の subject ごとに、`terraform-project-factory` への `roles/iam.workloadIdentityUser` (`principalSet://…/attribute.factory_subject/<sub>`)。PR 系のイベントの job は、environment の subject でも成り代われません。一覧から消した subject の binding は、次の `apply` で外します
 - state 用バケット (版の履歴・公開の禁止・soft delete・古い版の片付け・Factory SA にだけ `roles/storage.objectAdmin`)
 
 `make bootstrap-print-env` で、workflow に設定する値 (`GCP_WORKLOAD_IDENTITY_PROVIDER`・`GCP_FACTORY_SERVICE_ACCOUNT`・`BOOTSTRAP_STATE_BUCKET`) と、`google-github-actions/auth` と `backend "gcs"` の書き方の例が出ます。`make github-sync-apply` で、これらを消費側 repo の Secrets / Variables に同期できます。
