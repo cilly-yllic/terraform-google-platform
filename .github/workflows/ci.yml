@@ -93,6 +93,10 @@ jobs:
         working-directory: modules/project-bootstrap
         run: terraform validate
 
+      - name: terraform test (module root)
+        working-directory: modules/project-bootstrap
+        run: terraform test
+
       - name: terraform init (examples/minimal)
         working-directory: examples/project-bootstrap/minimal
         run: terraform init -backend=false

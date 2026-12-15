@@ -18,15 +18,15 @@
     "fmt:check": "oxfmt --check src __tests__ vitest.config.ts"
   },
   "devDependencies": {
-    "@types/node": "^24.19.1",
-    "oxfmt": "^0.75.0",
-    "oxlint": "^1.87.0",
+    "@types/node": "^24.19.4",
+    "oxfmt": "^0.82.0",
+    "oxlint": "^1.97.0",
     "tsx": "^4.23.15",
-    "typescript": "^5.9.3",
-    "vitest": "^5.0.3"
+    "typescript": "^7.0.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
-    "@hono/node-server": "^2.1.4",
-    "hono": "^4.13.13"
+    "@hono/node-server": "^2.1.11",
+    "hono": "^4.13.24"
   }
 }

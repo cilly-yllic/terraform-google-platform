@@ -9,8 +9,19 @@ confirm_apply() {
     echo "  - Billing link: ${BOOTSTRAP_BILLING_ACCOUNT_ID} -> ${BOOTSTRAP_PROJECT_ID}"
     echo "  - APIs: ${REQUIRED_APIS[*]}"
     echo "  - Service Account: $(sa_email)"
+    echo "  - Runner: $(bootstrap_runner)"
     echo "  - Workload Identity Pool: ${WORKLOAD_IDENTITY_POOL_ID}"
-    echo "  - Workload Identity Provider: ${WORKLOAD_IDENTITY_PROVIDER_ID}"
+    if is_tfc_runner; then
+      echo "  - Workload Identity Provider (Terraform Cloud): ${WORKLOAD_IDENTITY_PROVIDER_ID}"
+    else
+      echo "  - Workload Identity Provider (GitHub Actions): $(github_provider_id) (owner: $(github_owner))"
+      echo "  - Factory SA impersonation: ${FACTORY_GITHUB_SUBJECTS}"
+    fi
+    if [[ -n "${BOOTSTRAP_STATE_BUCKET:-}" ]]; then
+      echo "  - Terraform state bucket: $(state_bucket_url) ($(state_bucket_location), soft delete $(state_bucket_soft_delete_days)d)"
+    else
+      echo "  - Terraform state bucket: (skipped — BOOTSTRAP_STATE_BUCKET not set)"
+    fi
     if [[ -n "${BUDGET_AMOUNT:-}" ]]; then
       echo "  - Budget: $(budget_display_name) (${BUDGET_AMOUNT} ${BUDGET_CURRENCY:-USD}, scope=${BUDGET_SCOPE:-project}, thresholds=${BUDGET_THRESHOLDS:-0.1,0.3,0.5,0.9,1.0})"
     else

@@ -45970,7 +45970,7 @@ function getOctokit(token, options, ...additionalPlugins) {
     return new GitHubWithPlugins(getOctokitOptions(token, options));
 }
 //# sourceMappingURL=github.js.map
-;// CONCATENATED MODULE: ./lib/tfc/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/tfc/index.js
 const TFC_BASE = "https://app.terraform.io/api/v2";
 function isConflict(e) {
     return e.status === 409 || e.status === 412 || e.status === 422;
@@ -55899,7 +55899,7 @@ function coerce_date(params) {
     return core._coercedDate(schemas.ZodDate, params);
 }
 
-;// CONCATENATED MODULE: ./lib/settings/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/settings/index.js
 
 
 const environmentSchema = object({
@@ -55957,7 +55957,7 @@ function extractEnvironment(settings, env) {
     return envConfig;
 }
 
-;// CONCATENATED MODULE: ./lib/dispatch/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/dispatch/index.js
 function expandWorkspaceName(pattern, vars) {
     let result = pattern;
     for (const [key, value] of Object.entries(vars)) {
@@ -56114,7 +56114,7 @@ function buildEnvEntry(args) {
     };
 }
 
-;// CONCATENATED MODULE: ./lib/templates/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/templates/index.js
 const VERSION_PLACEHOLDER = "##MODULE_VERSION_LINE##";
 const MAIN_TF = `module "project_factory" {
   source = "cilly-yllic/platform/google//modules/project-bootstrap"
@@ -56208,7 +56208,7 @@ function buildTemplateFiles(input = {}) {
     };
 }
 
-;// CONCATENATED MODULE: ./lib/registry/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/registry/index.js
 // Terraform Registry から本プラットフォームモジュール
 // (`cilly-yllic/platform/google`) の最新版を解決する。
 //
@@ -56320,7 +56320,7 @@ const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import
 const external_node_os_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:os");
 ;// CONCATENATED MODULE: external "node:path"
 const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
-;// CONCATENATED MODULE: ./lib/config-version/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/config-version/index.js
 
 
 
@@ -56345,7 +56345,7 @@ function buildTarball(files) {
     }
 }
 
-;// CONCATENATED MODULE: ./src/index.ts
+;// CONCATENATED MODULE: ./.ts-build/src/index.js
 
 
 

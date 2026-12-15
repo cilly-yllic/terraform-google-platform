@@ -1,23 +1,64 @@
 # shellcheck shell=bash
-# Terraform Cloud Workspace 用と (opt-in 時) GitHub Actions 用の
-# 設定値を stdout に出力する。
+# runner に応じて Terraform Cloud Workspace 用か GitHub Actions (terraform 実行) 用の値と、
+# (opt-in 時) cloud-run-router の GitHub Actions 用の設定値を stdout に出力する。
 # run_apply の末尾と run_print_env から呼ばれる。
 print_env() {
   local project_number
   project_number="$(gcloud projects describe "${BOOTSTRAP_PROJECT_ID}" \
     --format='value(projectNumber)')"
 
-  local provider_full_name="projects/${project_number}/locations/global/workloadIdentityPools/${WORKLOAD_IDENTITY_POOL_ID}/providers/${WORKLOAD_IDENTITY_PROVIDER_ID}"
+  local provider_full_name="projects/${project_number}/locations/global/workloadIdentityPools/${WORKLOAD_IDENTITY_POOL_ID}/providers/${WORKLOAD_IDENTITY_PROVIDER_ID:-}"
 
-  echo "============================================"
-  echo " Terraform Cloud Workspace Variables"
-  echo "============================================"
-  echo ""
-  echo "TFC_GCP_PROVIDER_AUTH=true"
-  echo "TFC_GCP_RUN_SERVICE_ACCOUNT_EMAIL=$(sa_email)"
-  echo "TFC_GCP_WORKLOAD_PROVIDER_NAME=${provider_full_name}"
-  echo "GOOGLE_PROJECT=${BOOTSTRAP_PROJECT_ID}"
-  echo ""
+  if is_tfc_runner; then
+    echo "============================================"
+    echo " Terraform Cloud Workspace Variables"
+    echo "============================================"
+    echo ""
+    echo "TFC_GCP_PROVIDER_AUTH=true"
+    echo "TFC_GCP_RUN_SERVICE_ACCOUNT_EMAIL=$(sa_email)"
+    echo "TFC_GCP_WORKLOAD_PROVIDER_NAME=${provider_full_name}"
+    echo "GOOGLE_PROJECT=${BOOTSTRAP_PROJECT_ID}"
+    echo ""
+  else
+    local factory_provider_full_name
+    factory_provider_full_name="projects/${project_number}/locations/global/workloadIdentityPools/${WORKLOAD_IDENTITY_POOL_ID}/providers/$(github_provider_id)"
+    echo "============================================"
+    echo " GitHub Actions (Terraform runner) Values"
+    echo "============================================"
+    echo ""
+    echo "# Workload Identity provider and the Factory SA to impersonate:"
+    echo "GCP_WORKLOAD_IDENTITY_PROVIDER=${factory_provider_full_name}"
+    echo "GCP_FACTORY_SERVICE_ACCOUNT=$(sa_email)"
+    echo "BOOTSTRAP_STATE_BUCKET=${BOOTSTRAP_STATE_BUCKET}"
+    echo ""
+    echo "# Allowed subjects (jobs must run with one of these OIDC 'sub' values):"
+    local subject
+    # shellcheck disable=SC2086 # 空白区切りの一覧を意図して分割する
+    for subject in ${FACTORY_GITHUB_SUBJECTS}; do
+      echo "#   ${subject}"
+    done
+    echo ""
+    echo "# Usage in workflow:"
+    echo "#   permissions:"
+    echo "#     id-token: write"
+    echo "#   - uses: google-github-actions/auth@v3"
+    echo "#     with:"
+    echo "#       workload_identity_provider: \${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}"
+    echo "#       service_account: \${{ secrets.GCP_FACTORY_SERVICE_ACCOUNT }}"
+    echo "#"
+    echo "# Terraform backend:"
+    echo "#   terraform {"
+    echo "#     backend \"gcs\" {"
+    echo "#       bucket = \"${BOOTSTRAP_STATE_BUCKET}\""
+    echo "#       prefix = \"project-factory/<service>\""
+    echo "#     }"
+    echo "#   }"
+    echo ""
+  fi
+  if is_tfc_runner && [[ -n "${BOOTSTRAP_STATE_BUCKET:-}" ]]; then
+    echo "# Terraform state bucket (optional for tfc): ${BOOTSTRAP_STATE_BUCKET}"
+    echo ""
+  fi
 
   if [[ "${ENABLE_CLOUD_RUN_DEPLOY_SETUP:-false}" == "true" ]]; then
     local github_provider_full_name="projects/${project_number}/locations/global/workloadIdentityPools/${WORKLOAD_IDENTITY_POOL_ID}/providers/$(github_provider_id)"

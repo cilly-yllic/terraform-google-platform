@@ -6,7 +6,12 @@ module "project_factory" {
   project_name                 = "My Service Production"
   billing_account_id           = "XXXXXX-XXXXXX-XXXXXX"
   terraform_service_account_id = "terraform-myservice-prd"
-  tfc_workspace_name           = "myservice-prd"
+
+  # --- Who can impersonate the Terraform SA (at least one) ---
+  # Terraform Cloud の workspace から:
+  # tfc_workspace_name = "myservice-prd"
+  # GitHub Actions のジョブから (environment の subject を推奨。PR のジョブは provider 側で弾かれる):
+  github_actions_subjects = ["repo:my-org/infrastructure:environment:tf-prd"]
 
   # --- Project placement (at least one of org_id / folder_id is required) ---
   org_id    = "123456789012"
@@ -14,6 +19,11 @@ module "project_factory" {
 
   # --- Optional ---
   deletion_policy = "PREVENT"
+
+  # --- Terraform state bucket in the target project ---
+  create_state_bucket           = true # => "myservice-prd-001-tfstate"
+  state_bucket_location         = "asia-northeast1"
+  state_bucket_soft_delete_days = 30
 
   labels = {
     env     = "prd"

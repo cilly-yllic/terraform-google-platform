@@ -176,6 +176,33 @@ dispatch Action は、知っている key だけを terraform に渡す。Action
 
 ---
 
+## v2.4.0 (2026-12-16)
+
+### Features
+- `project-bootstrap`: `github_actions_subjects` lets GitHub Actions jobs impersonate the per-env Terraform SA directly via WIF (`principalSet://.../attribute.<github_actions_subject_attribute>/<sub>`, attribute default `factory_subject`). `tfc_workspace_name` is now optional; at least one of the two is required, and both can be set during a migration. Only repository-first subjects (`repo:OWNER/REPO:...`, `repo:OWNER@ID/REPO@ID:...`) are accepted. See [iam-policy.md](../project-bootstrap/design/iam-policy.md).
+- `project-bootstrap`: `create_state_bucket` creates `<project_id>-tfstate` in the target project for that project's Terraform state (versioning, uniform access, public access prevention, soft delete 30 days, a single AND lifecycle rule for noncurrent versions, `force_destroy = false`, `roles/storage.objectAdmin` for the per-env SA).
+- `scripts/bootstrap.sh`: `BOOTSTRAP_RUNNER=github-actions` sets up the infra-bootstrap project for GitHub Actions + GCS state without Terraform Cloud (GitHub WIF provider with `attribute.factory_subject`, Factory SA impersonation limited to `FACTORY_GITHUB_SUBJECTS`, state bucket). New standalone `state-bucket` subcommand (`make bootstrap-state-bucket`). The default runner stays `tfc`.
+
+### Upgrade notes
+- Opt-in. Keeping `tfc_workspace_name` produces no resource diff: the existing binding moves to `workload_identity_user[0]` via a `moved` block.
+- Removing `tfc_workspace_name` destroys the Terraform Cloud binding. Add `github_actions_subjects` first if you migrate.
+- `project-bootstrap` now declares `google >= 5.41`. It already required 5.41 (`google_project.deletion_policy`), so working configurations are unaffected.
+- The binding is a pool-wide principalSet: no other provider in the pool may map identities into the same attribute, and a custom attribute must filter `pull_request*` events like the bootstrap provider does.
+
+<details><summary>Ja</summary>
+
+- `project-bootstrap`: `github_actions_subjects` で、per-env の terraform の SA に GitHub Actions のジョブから WIF で直接成り代われる（`principalSet://.../attribute.<github_actions_subject_attribute>/<sub>`。attribute の既定は `factory_subject`）。`tfc_workspace_name` は省略可になった。少なくとも一方が必須で、移行の間は両方を並べられる。subject はリポジトリで始まる形（`repo:OWNER/REPO:...`・`repo:OWNER@ID/REPO@ID:...`）だけ。[iam-policy.md](../project-bootstrap/design/iam-policy.md) 参照。
+- `project-bootstrap`: `create_state_bucket` で、そのプロジェクトの state 用のバケット `<project_id>-tfstate` を作る（versioning・uniform・public access prevention・soft delete 30 日・古い版の AND の片付け・`force_destroy = false`・per-env SA に objectAdmin）。
+- `scripts/bootstrap.sh`: `BOOTSTRAP_RUNNER=github-actions` で、Terraform Cloud を使わず GitHub Actions＋GCS の state で動かすための infra-bootstrap を作れる。単独の `state-bucket`（`make bootstrap-state-bucket`）を追加。既定は `tfc` のまま。
+- opt-in。`tfc_workspace_name` を指定したままなら資源の差分は出ない（既存の束縛は `moved` で `workload_identity_user[0]` に移る）。
+- `tfc_workspace_name` を外すと Terraform Cloud の束縛は消える。移行するときは先に `github_actions_subjects` を足す。
+- `project-bootstrap` の google provider の下限を `>= 5.41` と書いた。もともと `google_project.deletion_policy` で 5.41 が必要だったので、動いている構成には影響しない。
+- 束縛は pool 全体の principalSet。同じ pool のほかの provider が同じ attribute に写さないこと。別の attribute を使うなら、bootstrap の provider と同じく `pull_request*` を弾くこと。
+
+</details>
+
+---
+
 ## v2.3.0 (2026-12-04)
 
 ### Features

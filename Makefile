@@ -1,4 +1,4 @@
-.PHONY: bootstrap bootstrap-check bootstrap-print-env grant-billing
+.PHONY: bootstrap bootstrap-check bootstrap-print-env bootstrap-state-bucket grant-billing
 .PHONY: create-billing-account create-billing-account-check create-billing-account-print-env
 .PHONY: setup-router-hmac rotate-router-hmac sync-router-hmac set-github-app-private-key
 .PHONY: github-sync github-sync-apply
@@ -11,6 +11,12 @@ bootstrap-check:
 
 bootstrap-print-env:
 	bash scripts/bootstrap.sh print-env
+
+# Terraform の state を置く GCS バケットだけを作る / 設定を合わせる (冪等)。
+# bootstrap 済みのプロジェクトに後からバケットを足すときに使う。runner によらず使える。
+# 必須: .env の BOOTSTRAP_PROJECT_ID・TERRAFORM_PROJECT_FACTORY_SA_ID・BOOTSTRAP_STATE_BUCKET
+bootstrap-state-bucket:
+	bash scripts/bootstrap.sh state-bucket
 
 # Grant `roles/billing.user` on billing account(s) to the Terraform Project
 # Factory SA. folder mode では bootstrap が org-level billing.user を付けないため、
