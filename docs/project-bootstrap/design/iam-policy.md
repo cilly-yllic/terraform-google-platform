@@ -139,6 +139,26 @@ member: principalSet://.../attribute.{github_actions_subject_attribute}/{subject
 - subject は、リポジトリで始まる形 (`repo:OWNER/REPO:...`、不変の ID 入りの `repo:OWNER@ID/REPO@ID:...`) だけを受け付ける。リポジトリで始まらないカスタマイズの subject は、同じ owner のほかのリポジトリでも作れうるため。形は組織・リポジトリの設定 (subject のカスタマイズ、2026-07-15 以降に作られたリポジトリの不変の ID など) で変わるので、実際のトークンの `sub` を確かめて並べる。`pull_request` を含むもの・重複も拒む。`google.subject` に写す provider では 127 バイトの上限もある (bootstrap.sh が検証する)。
 - `tfc_workspace_name` と `github_actions_subjects` の少なくとも一方が必要。`tfc_workspace_name` を外すと Terraform Cloud の束縛は消える (既存の state の束縛は `moved` で `workload_identity_user[0]` に移るので、指定したままなら差分は出ない)。
 
+### 読むだけの plan 用 SA (`github_actions_plan_subjects` を書いたときだけ)
+
+承認なしで plan を見せ、apply だけを承認つきにするための SA を、対象のプロジェクトに作る (`plan_service_account_id`)。
+
+```text
+roles/viewer, roles/iam.securityReviewer            (plan_project_roles。既定)
+roles/storage.objectViewer on <state bucket>        (create_state_bucket = true のときだけ)
+roles/iam.workloadIdentityUser
+member: principalSet://.../attribute.{github_actions_subject_attribute}/{plan subject}
+```
+
+- subject の決まり・前提は `github_actions_subjects` と同じ。同じ subject を両方に書くことはできない (plan のジョブから terraform の SA に届かないようにするため)。plan のジョブは、承認者のいない別の environment (例 `prd-plan`) にし、apply のジョブは承認者のいる environment にする。
+- state は読むだけなので、plan は `-lock=false` で動かす。plan と apply の間に state が変わったら、保存した plan の apply は terraform が断る。
+- `plan_project_roles` に書けるのは、決まった読むだけの定義済みロールだけ (`roles/viewer`・`roles/browser`・`roles/iam.securityReviewer`・`roles/iam.roleViewer`・`roles/serviceusage.serviceUsageViewer`・`roles/cloudasset.viewer`・`roles/firebaserules.viewer`)。カスタムロール・トークンを作れるロール・SA を使えるロール・データを読むロール・書くロールは断る。refresh にこれより多くの権限が要る stack (例: 読むと秘密の値が返る資源) では plan 用 SA を使えない。
+- **読める範囲に気を付ける**: plan の subject を使えるジョブは、承認なしで次を読める。plan の environment は、ブランチを絞り (main だけなど)、信頼できないコードが動かないようにする。
+  - state のバケットの中身全部 (ほかの prefix の state・古い版も)。state には秘密の値が入りうる。このバケットを、その stack の state 専用にする (`create_state_bucket` で作るバケットはそのプロジェクトの state 用)
+  - `roles/viewer` で読めるもの。**API キーの文字列** (`apikeys.keys.getKeyString`)・**ログ** (アプリが秘密を書いていればそれも)・一部のサービスのデータ (Firestore・BigQuery など) を含む。Secret Manager の値は読めない
+  - `roles/iam.securityReviewer` で読める、プロジェクトの IAM のポリシー全部 (変えることはできない)
+  - `roles/firebaserules.viewer` を付けたなら、Firebase の rules の中身
+
 ### state 用バケット (`create_state_bucket = true` のときだけ)
 
 そのプロジェクトの terraform の state を、そのプロジェクトの中に置くためのバケット `<project_id>-tfstate` (`state_bucket_name` で変更可) を作る。設定は `scripts/bootstrap.sh state-bucket` と同じ。

@@ -11,3 +11,9 @@ variable "service_account_id" {
   description = "The service account ID (e.g. terraform-example-prd)"
   type        = string
 }
+
+variable "display_name" {
+  description = "Display name of the service account. Defaults to \"Terraform SA for <service_account_id>\"."
+  type        = string
+  default     = null
+}

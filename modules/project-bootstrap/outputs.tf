@@ -47,3 +47,13 @@ output "state_bucket_name" {
   description = "Name of the Terraform state bucket (null when create_state_bucket is false)"
   value       = var.create_state_bucket ? google_storage_bucket.state[0].name : null
 }
+
+output "plan_service_account_email" {
+  description = "Email of the read-only plan SA (null when github_actions_plan_subjects is empty)"
+  value       = local.create_plan_sa ? module.plan_service_account[0].email : null
+}
+
+output "github_plan_wif_principals" {
+  description = "Map of GitHub Actions subject to the Workload Identity Federation principal bound to the read-only plan SA"
+  value       = local.create_plan_sa ? module.plan_iam[0].github_wif_principals : {}
+}
