@@ -63,14 +63,27 @@ check_required_vars() {
 #     (environment の subject でも PR のジョブは同じ sub になりうる。それは provider の
 #      派生属性 factory_subject で塞ぐ。create_github_wif_provider.sh 参照)
 #   - owner が provider の入口 (GITHUB_OWNER / GITHUB_REPOSITORY の owner) と違う
+#   - リポジトリで始まる形 (repo:<owner>/<repo>:...) でない。カンマを含む (区切りは空白。カンマで
+#     つなぐと 1 つの subject として登録され、どのジョブとも一致しない)
+#   - 同じ subject が 2 度ある
 check_factory_github_subjects() {
-  local owner subject subject_owner
+  local owner subject subject_owner seen=" "
   owner="$(github_owner)"
   # shellcheck disable=SC2086 # 空白区切りの一覧を意図して分割する
   for subject in ${FACTORY_GITHUB_SUBJECTS}; do
+    if [[ "${subject}" == *,* ]]; then
+      error "FACTORY_GITHUB_SUBJECTS: '${subject}' contains ','. Separate subjects with spaces, not commas."
+    fi
     if [[ "${subject}" != repo:* ]]; then
       error "FACTORY_GITHUB_SUBJECTS: '${subject}' must start with 'repo:' (the OIDC 'sub' claim, e.g. repo:<owner>/<repo>:environment:<name>)"
     fi
+    if [[ ! "${subject}" =~ ^repo:[^/:]+/[^/:]+:.+$ ]]; then
+      error "FACTORY_GITHUB_SUBJECTS: '${subject}' must look like repo:<owner>/<repo>:<context> (e.g. repo:<owner>/<repo>:environment:<name>)."
+    fi
+    if [[ "${seen}" == *" ${subject} "* ]]; then
+      error "FACTORY_GITHUB_SUBJECTS: '${subject}' is listed twice."
+    fi
+    seen="${seen}${subject} "
     if [[ ${#subject} -gt 127 ]]; then
       error "FACTORY_GITHUB_SUBJECTS: '${subject}' is longer than 127 bytes (the limit of google.subject)."
     fi
