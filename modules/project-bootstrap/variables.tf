@@ -102,16 +102,25 @@ variable "github_actions_plan_subjects" {
 }
 
 variable "plan_project_roles" {
-  description = "Project roles of the read-only plan SA. Only a fixed allowlist of predefined read-only roles is accepted (roles/viewer, roles/browser, roles/iam.securityReviewer, roles/iam.roleViewer, roles/serviceusage.serviceUsageViewer, roles/cloudasset.viewer). Custom roles and anything else (token creator, service account user, workload identity user, data readers, write roles) are rejected, because the plan job runs without approval. Note that roles/viewer itself can read data in some services (e.g. Firestore, BigQuery): protect the plan subject accordingly. A stack whose refresh needs more (e.g. reading a secret value) cannot use the plan SA."
+  description = "Project roles of the read-only plan SA. Only a fixed allowlist of predefined read-only roles is accepted (roles/viewer, roles/browser, roles/iam.securityReviewer, roles/iam.roleViewer, roles/serviceusage.serviceUsageViewer, roles/cloudasset.viewer, roles/firebaserules.viewer). Custom roles and anything else (token creator, service account user, workload identity user, data readers, write roles) are rejected, because the plan job runs without approval. Note that roles/viewer itself reads API key strings, logs and data in some services (e.g. Firestore, BigQuery), and roles/iam.securityReviewer reads all IAM policies: protect the plan subject accordingly. A stack whose refresh needs more (e.g. reading a secret value) cannot use the plan SA."
   type        = list(string)
   default     = ["roles/viewer", "roles/iam.securityReviewer"]
 
   validation {
     condition = alltrue([
       for r in var.plan_project_roles :
-      contains(local.plan_role_allowlist, r)
+      # 定義済みの読むだけのロールだけ (variable の validation から local を参照すると terraform 1.9 未満で動かないので、ここに直接書く)
+      contains([
+        "roles/viewer",
+        "roles/browser",
+        "roles/iam.securityReviewer",
+        "roles/iam.roleViewer",
+        "roles/serviceusage.serviceUsageViewer",
+        "roles/cloudasset.viewer",
+        "roles/firebaserules.viewer",
+      ], r)
     ])
-    error_message = "plan_project_roles accepts only these predefined read-only roles: roles/viewer, roles/browser, roles/iam.securityReviewer, roles/iam.roleViewer, roles/serviceusage.serviceUsageViewer, roles/cloudasset.viewer. Custom roles are not accepted."
+    error_message = "plan_project_roles accepts only these predefined read-only roles: roles/viewer, roles/browser, roles/iam.securityReviewer, roles/iam.roleViewer, roles/serviceusage.serviceUsageViewer, roles/cloudasset.viewer, roles/firebaserules.viewer. Custom roles are not accepted."
   }
 
   validation {

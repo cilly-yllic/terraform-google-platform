@@ -473,13 +473,13 @@ Stack new releases on top of this template as they happen.
 ### Upgrade notes
 - Opt-in. Without `github_actions_plan_subjects` nothing changes.
 - A subject may not be in both `github_actions_subjects` and `github_actions_plan_subjects`. Use a separate environment for the plan job.
-- The plan subject can read every object in the state bucket (all prefixes and old versions; state may hold secrets) and whatever `roles/viewer` reads, including data in some services (Firestore, BigQuery), without approval. Restrict the plan environment to trusted branches. A stack whose refresh needs more than the allowlisted roles cannot use the plan SA.
+- The plan subject can read every object in the state bucket (all prefixes and old versions; state may hold secrets) and whatever the roles read without approval: `roles/viewer` reads API key strings, logs and data in some services (Firestore, BigQuery), and `roles/iam.securityReviewer` reads all IAM policies (Secret Manager payloads are not readable). Restrict the plan environment to trusted branches. A stack whose refresh needs more than the allowlisted roles cannot use the plan SA.
 
 <details><summary>Ja</summary>
 
 - `project-bootstrap`: `github_actions_plan_subjects` と `plan_service_account_id` で、対象のプロジェクトに `terraform plan` 用の読むだけの SA を作れる（任意）。ロールは `plan_project_roles`（既定は `roles/viewer` と `roles/iam.securityReviewer`。決まった読むだけの定義済みロールだけを受け付ける）。`create_state_bucket = true` なら、state のバケットに `roles/storage.objectViewer` が付く。plan は承認なし（`-lock=false` で動かす）、apply だけ承認つきのジョブが terraform の SA で動かす、という形にできる。出力 `plan_service_account_email`・`github_plan_wif_principals` を足した。[iam-policy.md](../project-bootstrap/design/iam-policy.md) 参照。
 - opt-in。`github_actions_plan_subjects` を書かなければ何も変わらない。
 - 同じ subject を `github_actions_subjects` と `github_actions_plan_subjects` の両方には書けない。plan のジョブは別の environment にする。
-- plan の subject は、承認なしで state のバケットの中身全部（ほかの prefix・古い版も。state には秘密の値が入りうる）と、`roles/viewer` で読めるもの（Firestore・BigQuery などのデータを含む）を読める。plan の environment は信頼できるブランチに絞る。決まったロールで refresh できない stack では plan 用 SA を使えない。
+- plan の subject は、承認なしで state のバケットの中身全部（ほかの prefix・古い版も。state には秘密の値が入りうる）と、ロールで読めるもの（`roles/viewer` は API キーの文字列・ログ・Firestore・BigQuery などのデータ、`roles/iam.securityReviewer` は IAM のポリシー全部。Secret Manager の値は読めない）を読める。plan の environment は信頼できるブランチに絞る。決まったロールで refresh できない stack では plan 用 SA を使えない。
 
 </details>
