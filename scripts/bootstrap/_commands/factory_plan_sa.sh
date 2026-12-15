@@ -15,6 +15,8 @@
 #     データ (Firestore・BigQuery・Storage の中身など) を読める roles/viewer は付けない
 #   - state バケット (BOOTSTRAP_STATE_BUCKET) の中身の読み取り (roles/storage.objectViewer)。
 #     FACTORY_PLAN_STATE_PREFIX (例: project-factory/) を書くと、その prefix の下だけに絞る (IAM Conditions。
+#     object の名前と、一覧の prefix (storage.googleapis.com/objectListPrefix) の条件。terraform の gcs backend の
+#     init (一覧) と plan で動くことを確かめている。
 #     同じバケットにほかの state や控えを置くなら必ず絞る。state には秘密の値が入ることがある)。
 #     書けないので、plan は state の lock を取らずに `terraform plan -lock=false` で動かす
 #   - FACTORY_PLAN_GITHUB_SUBJECTS の subject への成り代わり (Factory SA と同じ
@@ -101,8 +103,14 @@ grant_factory_plan_state_read() {
   local member="$1" url prefix
   url="$(state_bucket_url)"
   prefix="${FACTORY_PLAN_STATE_PREFIX:-}"
-  gcloud storage buckets remove-iam-policy-binding "${url}" \
-    --member="${member}" --role="roles/storage.objectViewer" --all > /dev/null 2>&1 || true
+  # 前の binding を外す。「無い」以外の失敗は止める (外し損ねて広い読み取りが残るのを防ぐ)
+  local out
+  if ! out="$(gcloud storage buckets remove-iam-policy-binding "${url}" \
+    --member="${member}" --role="roles/storage.objectViewer" --all 2>&1 > /dev/null)"; then
+    if [[ "${out}" != *"not found"* && "${out}" != *"does not exist"* && "${out}" != *"No binding"* ]]; then
+      error "Failed to remove the plan SA's previous read access on ${url}: ${out}"
+    fi
+  fi
   if [[ -z "${prefix}" ]]; then
     gcloud storage buckets add-iam-policy-binding "${url}" \
       --member="${member}" --role="roles/storage.objectViewer" --condition=None > /dev/null
@@ -127,5 +135,13 @@ EOF_COND
     error "Failed to grant the plan SA read access on ${url} (under ${prefix})."
   fi
   rm -f "${cond_file}"
+  # 読み直して、条件なしの読み取りが残っていないかを確かめる
+  local policy
+  policy="$(gcloud storage buckets get-iam-policy "${url}" --flatten='bindings[].members' \
+    --format="csv[no-heading,separator='|'](bindings.role,bindings.members,bindings.condition.title)")" \
+    || error "Failed to read back the IAM policy of ${url}."
+  if grep -qxF "roles/storage.objectViewer|${member}|" <<< "${policy}"; then
+    error "The plan SA still has unconditional read access on ${url}. Remove it by hand."
+  fi
   info "  Plan SA state bucket: roles/storage.objectViewer on ${url} (only under ${prefix})"
 }
