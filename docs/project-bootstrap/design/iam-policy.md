@@ -136,7 +136,7 @@ member: principalSet://.../attribute.{github_actions_subject_attribute}/{subject
 - `{github_actions_subject_attribute}` の既定は `factory_subject`。`scripts/bootstrap.sh` の github-actions モードが作る provider は、この attribute に OIDC の `sub` を入れ、`event_name` が `pull_request` で始まるイベント (`pull_request`・`pull_request_target` など) では `sub` の代わりに `"pull_request"` を入れる。そのため、それらのイベントのジョブは、ここに並べた subject に一致しない ([wif-attribute-mapping.md](./wif-attribute-mapping.md))。
 - **前提 (重要)**: principalSet は「pool 全体のうち、この attribute がこの値のもの」を指し、provider を指定しない。同じ pool のほかの provider が、どの ID もこの attribute に写さないこと。別の attribute を使う場合も、`pull_request*` を同じように弾くこと (`assertion.sub` をそのまま写さない)。
 - `pull_request*` 以外のイベント (`workflow_run`・`issue_comment` など) は弾かない。信頼できないコードを動かしうるイベントは、承認者・ブランチを絞った GitHub の environment の subject (`repo:OWNER/REPO:environment:NAME`) で防ぐことを推奨する。
-- subject の形は組織・リポジトリの設定 (subject のカスタマイズ、2026-07-15 以降に作られたリポジトリの不変の ID 入りの subject など) で変わる。実際のトークンの `sub` を確かめて並べる。モジュールは空白を含まないこと・`pull_request` を含まないこと・重複しないことだけを検証する。`google.subject` に写す provider では 127 バイトの上限もある (bootstrap.sh が検証する)。
+- subject は、リポジトリで始まる形 (`repo:OWNER/REPO:...`、不変の ID 入りの `repo:OWNER@ID/REPO@ID:...`) だけを受け付ける。リポジトリで始まらないカスタマイズの subject は、同じ owner のほかのリポジトリでも作れうるため。形は組織・リポジトリの設定 (subject のカスタマイズ、2026-07-15 以降に作られたリポジトリの不変の ID など) で変わるので、実際のトークンの `sub` を確かめて並べる。`pull_request` を含むもの・重複も拒む。`google.subject` に写す provider では 127 バイトの上限もある (bootstrap.sh が検証する)。
 - `tfc_workspace_name` と `github_actions_subjects` の少なくとも一方が必要。`tfc_workspace_name` を外すと Terraform Cloud の束縛は消える (既存の state の束縛は `moved` で `workload_identity_user[0]` に移るので、指定したままなら差分は出ない)。
 
 ### state 用バケット (`create_state_bucket = true` のときだけ)
@@ -151,7 +151,7 @@ member: principalSet://.../attribute.{github_actions_subject_attribute}/{subject
 | 削除 | `force_destroy = false`。state が残っている間はバケットを消せない |
 | IAM | per-env SA に `roles/storage.objectAdmin` |
 
-google provider の `soft_delete_policy` を使うため、モジュールの google provider の下限は 5.22。
+モジュールの google provider の下限は 6.0 (もともと `google_project.deletion_policy` が 6.0 以降を必要としていたので、書いてある下限を実態に合わせた。`soft_delete_policy` は 5.22 以降)。
 
 ---
 

@@ -27,8 +27,10 @@ variable "tfc_workspace_name" {
 variable "github_actions_subjects" {
   description = <<-EOT
     GitHub Actions OIDC subjects (the `sub` claim) allowed to impersonate the Terraform SA directly via WIF,
-    e.g. ["repo:OWNER/REPO:environment:prd"]. Inspect the `sub` of a real token of your workflow (org / repo
-    level subject customization and immutable owner / repository IDs change its shape).
+    e.g. ["repo:OWNER/REPO:environment:prd"]. Only repository-first subjects ("repo:OWNER/REPO:..." or the
+    immutable "repo:OWNER@ID/REPO@ID:...") are accepted: a customized subject that does not start with the
+    repository could be reproduced by another repository of the same owner. Inspect the `sub` of a real token of
+    your workflow (subject customization and immutable IDs change its shape).
 
     Prerequisites (the binding is a principalSet on the whole pool, keyed only by the attribute value):
     - The provider must put the subject in `attribute.<github_actions_subject_attribute>` and must map
@@ -43,9 +45,9 @@ variable "github_actions_subjects" {
   validation {
     condition = alltrue([
       for s in var.github_actions_subjects :
-      can(regex("^[^[:space:]]+:[^[:space:]]+$", s)) && length(regexall("pull_request", s)) == 0
+      can(regex("^repo:[^/:[:space:]]+/[^/:[:space:]]+:[^[:space:]]+$", s)) && length(regexall("pull_request", s)) == 0
     ])
-    error_message = "Each github_actions_subjects entry must be a GitHub OIDC subject (no whitespace, e.g. \"repo:OWNER/REPO:environment:NAME\") and must not contain \"pull_request\" (pull_request events are mapped to that literal and would let PR jobs impersonate)."
+    error_message = "Each github_actions_subjects entry must be a repository-first GitHub OIDC subject \"repo:OWNER/REPO:...\" (immutable \"repo:OWNER@ID/REPO@ID:...\" is fine) without whitespace, and must not contain \"pull_request\" (pull_request events are mapped to that literal and would let PR jobs impersonate). Subjects that do not start with the repository could be reproduced by another repository of the same owner."
   }
 
   validation {

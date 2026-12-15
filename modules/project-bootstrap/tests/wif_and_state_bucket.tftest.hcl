@@ -155,6 +155,31 @@ run "rejects_malformed_subject" {
   expect_failures = [var.github_actions_subjects]
 }
 
+# リポジトリで始まらない subject は、同じ owner のほかのリポジトリでも作れうるので受け付けない
+run "rejects_non_repository_first_subject" {
+  command = plan
+
+  variables {
+    github_actions_subjects = ["workflow:deploy:environment:tf-prd"]
+  }
+
+  expect_failures = [var.github_actions_subjects]
+}
+
+# 不変の ID 入りの subject は受け付ける
+run "accepts_immutable_id_subject" {
+  command = plan
+
+  variables {
+    github_actions_subjects = ["repo:OWNER@123/infra@456:environment:tf-prd"]
+  }
+
+  assert {
+    condition     = length(output.github_wif_principals) == 1
+    error_message = "不変の ID 入りの subject が受け付けられていない"
+  }
+}
+
 run "rejects_duplicate_subjects" {
   command = plan
 
