@@ -470,3 +470,123 @@ run "rejects_pull_request_plan_subject" {
 
   expect_failures = [var.github_actions_plan_subjects]
 }
+
+run "rejects_plan_role_token_creator" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/iam.serviceAccountTokenCreator"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
+
+run "rejects_plan_role_wif_user" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/iam.workloadIdentityUser"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
+
+run "rejects_plan_role_sa_user" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/iam.serviceAccountUser"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
+
+run "rejects_plan_role_non_admin_write" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/run.developer"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
+
+run "rejects_plan_role_project_custom" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["projects/p/roles/myViewer"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
+
+run "rejects_plan_role_org_custom" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["organizations/123/roles/viewer"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
+
+run "rejects_plan_role_empty" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = []
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
+
+run "accepts_predefined_viewer_roles" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/viewer", "roles/serviceusage.serviceUsageViewer", "roles/cloudasset.viewer"]
+  }
+
+  assert {
+    condition     = length(module.plan_iam[0].project_iam_members) == 3
+    error_message = "読むだけのロールが付いていない"
+  }
+}
+
+run "rejects_plan_role_data_reader" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/storage.objectViewer"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}

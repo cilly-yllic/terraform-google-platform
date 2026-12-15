@@ -152,7 +152,10 @@ member: principalSet://.../attribute.{github_actions_subject_attribute}/{plan su
 
 - subject の決まり・前提は `github_actions_subjects` と同じ。同じ subject を両方に書くことはできない (plan のジョブから terraform の SA に届かないようにするため)。plan のジョブは、承認者のいない別の environment (例 `prd-plan`) にし、apply のジョブは承認者のいる environment にする。
 - state は読むだけなので、plan は `-lock=false` で動かす。plan と apply の間に state が変わったら、保存した plan の apply は terraform が断る。
-- `plan_project_roles` に owner・editor・名前に `admin` を含むロールは書けない。資源によっては refresh に `roles/viewer` より多くの権限が要る (例: 読むと秘密の値が返る資源)。足すのは、plan のジョブが承認なしで動くことを踏まえてから。
+- `plan_project_roles` に書けるのは、決まった読むだけの定義済みロールだけ (`roles/viewer`・`roles/browser`・`roles/iam.securityReviewer`・`roles/iam.roleViewer`・`roles/serviceusage.serviceUsageViewer`・`roles/cloudasset.viewer`)。カスタムロール・トークンを作れるロール・SA を使えるロール・データを読むロール・書くロールは断る。refresh にこれより多くの権限が要る stack (例: 読むと秘密の値が返る資源) では plan 用 SA を使えない。
+- **読める範囲に気を付ける**: plan の subject を使えるジョブは、承認なしで次を読める。plan の environment は、ブランチを絞り (main だけなど)、信頼できないコードが動かないようにする。
+  - state のバケットの中身全部 (ほかの prefix の state・古い版も)。state には秘密の値が入りうる。このバケットを、その stack の state 専用にする (`create_state_bucket` で作るバケットはそのプロジェクトの state 用)
+  - `roles/viewer` で読めるもの。一部のサービスのデータ (Firestore・BigQuery など) も含む
 
 ### state 用バケット (`create_state_bucket = true` のときだけ)
 

@@ -102,16 +102,21 @@ variable "github_actions_plan_subjects" {
 }
 
 variable "plan_project_roles" {
-  description = "Project roles of the read-only plan SA. The default reads most resources and IAM policies. Add read roles your stack needs to refresh (e.g. a resource whose read returns a secret needs a role that can read that secret: the plan SA then reads it without approval, so weigh that first). Owner, editor and any role whose name contains \"admin\" (case-insensitive) are rejected."
+  description = "Project roles of the read-only plan SA. Only a fixed allowlist of predefined read-only roles is accepted (roles/viewer, roles/browser, roles/iam.securityReviewer, roles/iam.roleViewer, roles/serviceusage.serviceUsageViewer, roles/cloudasset.viewer). Custom roles and anything else (token creator, service account user, workload identity user, data readers, write roles) are rejected, because the plan job runs without approval. Note that roles/viewer itself can read data in some services (e.g. Firestore, BigQuery): protect the plan subject accordingly. A stack whose refresh needs more (e.g. reading a secret value) cannot use the plan SA."
   type        = list(string)
   default     = ["roles/viewer", "roles/iam.securityReviewer"]
 
   validation {
     condition = alltrue([
       for r in var.plan_project_roles :
-      can(regex("^(roles|projects/[^/]+/roles|organizations/[0-9]+/roles)/[A-Za-z0-9_.]+$", r)) && !contains(["roles/owner", "roles/editor"], r) && length(regexall("(?i)admin", r)) == 0
+      contains(local.plan_role_allowlist, r)
     ])
-    error_message = "plan_project_roles must be role names, and must not contain roles/owner, roles/editor or roles whose name contains \"admin\"."
+    error_message = "plan_project_roles accepts only these predefined read-only roles: roles/viewer, roles/browser, roles/iam.securityReviewer, roles/iam.roleViewer, roles/serviceusage.serviceUsageViewer, roles/cloudasset.viewer. Custom roles are not accepted."
+  }
+
+  validation {
+    condition     = length(distinct(var.plan_project_roles)) == length(var.plan_project_roles) && length(var.plan_project_roles) > 0
+    error_message = "plan_project_roles must not be empty or contain duplicates."
   }
 }
 
