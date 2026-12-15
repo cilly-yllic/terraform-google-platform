@@ -22,9 +22,35 @@ inputs:
   settings_path:
     description: "Path to settings.yml within the calling repo"
     default: "terraform/settings.yml"
+  runner:
+    description: >
+      Who runs terraform. "tfc" (default): upsert Terraform Cloud workspaces,
+      variables and runs. "github-actions": do not use Terraform Cloud; render
+      main.tf / versions.tf (with `backend "gcs" {}`) / terraform.auto.tfvars
+      per env under output_dir and return them in `rendered_envs`. The calling
+      job runs terraform (init with -backend-config bucket/prefix, plan, apply).
+      tfc_org / tfc_token are not needed. Workspace reconciliation and
+      firebase_platform.notifications (TFC features) are skipped.
+    required: false
+    default: "tfc"
+  output_dir:
+    description: "runner=github-actions only: directory (relative) to write <env>/ folders into"
+    required: false
+    default: "firebase-platform-render"
+  state_prefix:
+    description: "runner=github-actions only: gcs backend prefix in each env's state bucket (<project_id>-tfstate)"
+    required: false
+    default: "firebase-platform"
+  module_source:
+    description: >
+      runner=github-actions only: override the module source (e.g.
+      git::https://github.com/<owner>/<repo>.git//modules/firebase-project-platform?ref=<tag>).
+      When set, module_version is ignored and the Terraform Registry is not queried.
+    required: false
+    default: ""
   tfc_org:
-    description: "Terraform Cloud organization name"
-    required: true
+    description: "Terraform Cloud organization name (required when runner=tfc)"
+    required: false
   target_workspace:
     description: >
       This stage's workspace name pattern.
@@ -51,8 +77,8 @@ inputs:
     description: "Workload Identity Provider ID"
     default: "terraform-cloud"
   tfc_token:
-    description: "Terraform Cloud API token"
-    required: true
+    description: "Terraform Cloud API token (required when runner=tfc)"
+    required: false
   apply_policy:
     description: >
       Run apply policy: auto | manual | env-based.
@@ -136,6 +162,11 @@ outputs:
     description: 'JSON object mapping env → TFC Workspace ID'
   workspace_names:
     description: 'JSON object mapping env → TFC Workspace name'
+  rendered_envs:
+    description: >
+      runner=github-actions only: JSON array of {env, project_id,
+      service_account, workload_identity_provider, labels, dir, state_bucket,
+      state_prefix} for each rendered env.
   skipped:
     description: '"true" when no env was dispatched and no workspace was deleted, "false" otherwise'
   skip_reason:

@@ -51691,13 +51691,28 @@ const VERSIONS_TF = `terraform {
   }
 }
 `;
-function buildTemplateFiles(moduleVersion) {
-    const versionLine = moduleVersion
-        ? `  version = ${JSON.stringify(moduleVersion)}`
-        : "";
+const REGISTRY_SOURCE_LINE = '  source = "cilly-yllic/platform/google//modules/firebase-project-platform"';
+function buildTemplateFiles(moduleVersion, options = {}) {
+    const moduleSource = options.moduleSource?.trim();
+    let main;
+    if (moduleSource) {
+        if (/["\n\r\\]/.test(moduleSource)) {
+            throw new Error(`module_source must not contain quotes, backslashes or newlines: ${JSON.stringify(moduleSource)}`);
+        }
+        main = MAIN_TF.replace(REGISTRY_SOURCE_LINE, `  source = ${JSON.stringify(moduleSource)}`).replace(`${VERSION_PLACEHOLDER}\n`, "");
+    }
+    else {
+        const versionLine = moduleVersion
+            ? `  version = ${JSON.stringify(moduleVersion)}`
+            : "";
+        main = MAIN_TF.replace(VERSION_PLACEHOLDER, versionLine);
+    }
+    const versions = options.gcsBackend
+        ? VERSIONS_TF.replace('terraform {\n  required_version = ">= 1.10.0"\n', 'terraform {\n  required_version = ">= 1.10.0"\n\n  backend "gcs" {}\n')
+        : VERSIONS_TF;
     return {
-        "main.tf": MAIN_TF.replace(VERSION_PLACEHOLDER, versionLine),
-        "versions.tf": VERSIONS_TF,
+        "main.tf": main,
+        "versions.tf": versions,
     };
 }
 
@@ -51908,7 +51923,52 @@ function buildTarball(files) {
     }
 }
 
+;// CONCATENATED MODULE: ./.ts-build/lib/render/index.js
+/**
+ * runner=github-actions のとき、terraform の変数を `terraform.auto.tfvars` (HCL) の中身にする。
+ * Terraform Cloud に送る変数 (buildTerraformVariables) と同じ値・同じ HCL の表現を使う
+ * (hcl=true の値はそのまま、hcl=false の値は文字列として書く)。env の category (TFC の認証用) は書かない。
+ */
+function renderTfvars(vars) {
+    const lines = [];
+    for (const v of vars) {
+        if (v.category !== "terraform")
+            continue;
+        if (!/^[A-Za-z_][A-Za-z0-9_-]*$/.test(v.key)) {
+            throw new Error(`Invalid terraform variable name: ${JSON.stringify(v.key)}`);
+        }
+        const value = v.hcl ? v.value : hclString(v.value);
+        lines.push(`${v.key} = ${value}`);
+    }
+    return lines.join("\n") + "\n";
+}
+/** HCL の文字列 (テンプレートの `${` / `%{` を逃がす。toHclValue と同じ規則) */
+function hclString(val) {
+    return JSON.stringify(val.replace(/\$\{/g, "$$$${").replace(/%\{/g, "%%{"));
+}
+/** state 用バケットの名前 (project-bootstrap の create_state_bucket の既定 `<project_id>-tfstate` と同じ) */
+function defaultStateBucket(projectId) {
+    return `${projectId}-tfstate`;
+}
+function validateStatePrefix(prefix) {
+    const p = prefix.trim();
+    if (!/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)*$/.test(p)) {
+        throw new Error(`state_prefix must be a path like "firebase-platform" (letters, digits, '.', '_', '-', separated by '/'), got ${JSON.stringify(prefix)}`);
+    }
+    return p;
+}
+function validateOutputDir(dir) {
+    const d = dir.trim();
+    if (d === "" || d.startsWith("/") || d.split("/").some((s) => s === "..")) {
+        throw new Error(`output_dir must be a relative path inside the workspace, got ${JSON.stringify(dir)}`);
+    }
+    return d;
+}
+
 ;// CONCATENATED MODULE: ./.ts-build/src/index.js
+
+
+
 
 
 
@@ -51924,7 +51984,14 @@ async function run() {
         const service = getInput("service", { required: true });
         const environmentsInputRaw = getInput("environments");
         const settingsPath = getInput("settings_path");
-        const tfcOrg = getInput("tfc_org", { required: true });
+        // tfc (既定): Terraform Cloud に workspace・変数・run を作る。
+        // github-actions: Terraform Cloud を使わず、env ごとに terraform の入力 (main.tf・versions.tf・
+        // terraform.auto.tfvars) を output_dir に書き出すだけ。terraform は呼び出し側の job が動かす。
+        const runner = getInput("runner") || "tfc";
+        if (runner !== "tfc" && runner !== "github-actions") {
+            throw new Error(`runner must be "tfc" or "github-actions", got ${JSON.stringify(runner)}`);
+        }
+        const tfcOrg = getInput("tfc_org", { required: runner === "tfc" });
         const targetWorkspacePattern = getInput("target_workspace");
         const tfcProjectPattern = getInput("tfc_project_name");
         // 注: bootstrap_project_id input は WIF pool 等の文脈で残すが、per-env SA は
@@ -51935,7 +52002,7 @@ async function run() {
         });
         const poolId = getInput("workload_identity_pool_id");
         const providerId = getInput("workload_identity_provider_id");
-        const tfcToken = getInput("tfc_token", { required: true });
+        const tfcToken = getInput("tfc_token", { required: runner === "tfc" });
         const applyPolicy = getInput("apply_policy");
         const enableWebhook = getInput("enable_webhook_notification") === "true";
         const webhookUrl = getInput("cloud_run_webhook_url");
@@ -51946,7 +52013,8 @@ async function run() {
         // Cloud SQL の BUILT_IN password 等を settings.yml の UPPERCASE placeholder に
         // 注入するための secret map (JSON object)。空なら注入なし。
         const cloudSqlSecrets = parseCloudSqlSecrets(getInput("cloud_sql_secrets"));
-        core_setSecret(tfcToken);
+        if (tfcToken)
+            core_setSecret(tfcToken);
         if (webhookSecret)
             core_setSecret(webhookSecret);
         // 注入する secret 値はログに出さないよう mask する。
@@ -51966,6 +52034,7 @@ async function run() {
         setOutput("run_urls", "{}");
         setOutput("workspace_ids", "{}");
         setOutput("workspace_names", "{}");
+        setOutput("rendered_envs", "[]");
         // -----------------------------------------------------------------------
         // 2. Parse settings.yml
         // -----------------------------------------------------------------------
@@ -51993,6 +52062,19 @@ async function run() {
         }
         else {
             info("No envs matched the filters.");
+        }
+        if (runner === "github-actions") {
+            await renderForGitHubActions({
+                settings,
+                service,
+                targets,
+                bootstrapProjectNumber,
+                poolId,
+                providerId,
+                moduleVersion,
+                cloudSqlSecrets,
+            });
+            return;
         }
         // -----------------------------------------------------------------------
         // 3b. Project propagation pre-run wait (chained-from-A only)
@@ -52264,6 +52346,85 @@ async function run() {
         else {
             setFailed(String(error));
         }
+    }
+}
+/**
+ * runner=github-actions: env ごとに terraform の入力を書き出す (Terraform Cloud は使わない)。
+ * 変数の作り方・検査・placeholder の展開は tfc と同じ関数を使う。
+ * workspace の片付け (reconcile) と TFC の通知はしない (TFC の機能のため)。
+ */
+async function renderForGitHubActions(args) {
+    const outputDir = validateOutputDir(getInput("output_dir") || "firebase-platform-render");
+    const statePrefix = validateStatePrefix(getInput("state_prefix") || "firebase-platform");
+    const moduleSource = getInput("module_source").trim();
+    // module_source があれば Registry に問い合わせない (version の行も書かない)
+    let envModuleVersionBase;
+    if (moduleSource === "") {
+        envModuleVersionBase = await resolveModuleVersion(args.moduleVersion);
+        if (args.moduleVersion.trim() !== "") {
+            assertModuleVersionSupportsTemplate(envModuleVersionBase);
+        }
+        info(`Module version: ${envModuleVersionBase}`);
+    }
+    else {
+        info(`Module source: ${moduleSource} (module_version is ignored)`);
+    }
+    const workloadIdentityProvider = `projects/${args.bootstrapProjectNumber}/locations/global/workloadIdentityPools/${args.poolId}/providers/${args.providerId}`;
+    const rendered = [];
+    const failed = [];
+    for (const env of args.targets) {
+        try {
+            const envEntry = extractEnvironment(args.settings, env);
+            if (envEntry.billing_account_id)
+                core_setSecret(envEntry.billing_account_id);
+            const firebasePlatform = expandFirebasePlatformPlaceholders(extractFirebasePlatform(args.settings, env), {
+                service: args.settings.service,
+                env,
+                bootstrapProjectNumber: args.bootstrapProjectNumber,
+                externalSecrets: args.cloudSqlSecrets,
+            });
+            const projectId = `${args.service}-${env}`;
+            const saId = `terraform-${args.service}-${env}`;
+            if (saId.length > 30) {
+                throw new Error(`service account id "${saId}" is ${saId.length} chars for env "${env}" (GCP limit is 30). Shorten the service name or env key.`);
+            }
+            const tfVars = buildTerraformVariables(projectId, firebasePlatform);
+            if (parseNotifications(firebasePlatform).length > 0) {
+                warning(`[${env}] firebase_platform.notifications is a Terraform Cloud feature and is ignored with runner=github-actions.`);
+            }
+            const files = buildTemplateFiles(moduleSource === ""
+                ? moduleVersionForSettings(envModuleVersionBase, usesCloudSqlMaintenanceWindow(firebasePlatform))
+                : undefined, { moduleSource: moduleSource || undefined, gcsBackend: true });
+            const dir = (0,external_node_path_namespaceObject.join)(outputDir, env);
+            await (0,promises_namespaceObject.mkdir)(dir, { recursive: true });
+            for (const [name, content] of Object.entries(files)) {
+                await (0,promises_namespaceObject.writeFile)((0,external_node_path_namespaceObject.join)(dir, name), content);
+            }
+            // 秘密の値 (Cloud SQL の password など) が入りうるので、持ち主だけが読める形で書く
+            await (0,promises_namespaceObject.writeFile)((0,external_node_path_namespaceObject.join)(dir, "terraform.auto.tfvars"), renderTfvars(tfVars), { mode: 0o600 });
+            rendered.push({
+                env,
+                project_id: projectId,
+                service_account: `${saId}@${projectId}.iam.gserviceaccount.com`,
+                workload_identity_provider: workloadIdentityProvider,
+                labels: envEntry.labels,
+                dir,
+                state_bucket: defaultStateBucket(projectId),
+                state_prefix: statePrefix,
+            });
+            info(`[${env}] Rendered terraform inputs to ${dir}`);
+        }
+        catch (err) {
+            const msg = err instanceof Error ? err.message : String(err);
+            failed.push({ env, error: msg });
+            error(`[${env}] failed: ${msg}`);
+        }
+    }
+    setOutput("rendered_envs", JSON.stringify(rendered));
+    setOutput("applied_envs", JSON.stringify(rendered.map((r) => r.env)));
+    setOutput("failed_envs", JSON.stringify(failed));
+    if (failed.length > 0) {
+        setFailed(`Failed to render ${failed.length} env(s): ${failed.map((f) => f.env).join(", ")}`);
     }
 }
 run();

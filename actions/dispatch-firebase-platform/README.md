@@ -73,13 +73,17 @@ This corresponds to **Action B** (`dispatch-tfc-firebase-platform`). Action A (`
 | `service` | yes | — | Service name |
 | `environments` | no | `""` | 対象 env キーの JSON 配列文字列 (`'["dev-001","dev-002"]'`)。各キーは `settings.environments` に存在する必要あり (なければ error)。空 / 未指定なら `settings.environments` 全件が候補。`labels` と AND 評価される |
 | `settings_path` | no | `terraform/settings.yml` | Path to settings.yml |
-| `tfc_org` | yes | — | Terraform Cloud organization name |
+| `runner` | no | `tfc` | `tfc`: Terraform Cloud に workspace・変数・run を作る。`github-actions`: Terraform Cloud を使わず、env ごとの terraform の入力を `output_dir` に書き出すだけ ([GitHub Actions で terraform を動かす](#github-actions-で-terraform-を動かす-runner-github-actions)) |
+| `output_dir` | no | `firebase-platform-render` | `runner=github-actions` だけ。`<output_dir>/<env>/` に書き出す (相対パス) |
+| `state_prefix` | no | `firebase-platform` | `runner=github-actions` だけ。各 env の state 用バケット (`<project_id>-tfstate`) の中の gcs backend の prefix |
+| `module_source` | no | `""` | `runner=github-actions` だけ。module の source を差し替える (例 `git::https://github.com/<owner>/<repo>.git//modules/firebase-project-platform?ref=<tag>`)。指定すると `module_version` は使わず、Terraform Registry にも問い合わせない |
+| `tfc_org` | `runner=tfc` のとき | — | Terraform Cloud organization name |
 | `target_workspace` | no | `{service}-{environment}` | 作成する workspace 名パターン (`{service}`, `{environment}` placeholder) |
 | `bootstrap_project_id` | no | `infra-bootstrap` | GCP bootstrap project ID (for Workload Identity) |
 | `bootstrap_project_number` | yes | — | GCP bootstrap project number (numeric, for WIF path) |
 | `workload_identity_pool_id` | no | `terraform-cloud` | Workload Identity Pool ID |
 | `workload_identity_provider_id` | no | `terraform-cloud` | Workload Identity Provider ID |
-| `tfc_token` | yes | — | Terraform Cloud API token |
+| `tfc_token` | `runner=tfc` のとき | — | Terraform Cloud API token |
 | `apply_policy` | no | `env-based` | Run apply policy: `auto` / `manual` / `env-based` |
 | `enable_webhook_notification` | no | `false` | Phase 2 webhook notification を設定するか |
 | `cloud_run_webhook_url` | no | — | Cloud Run router URL (webhook 有効時必須) |
@@ -102,12 +106,42 @@ This corresponds to **Action B** (`dispatch-tfc-firebase-platform`). Action A (`
 | `run_urls` | JSON object。env → Run URL のマップ |
 | `workspace_ids` | JSON object。env → Workspace ID のマップ |
 | `workspace_names` | JSON object。env → Workspace name のマップ |
+| `rendered_envs` | `runner=github-actions` だけ。書き出した env ごとの `{env, project_id, service_account, workload_identity_provider, labels, dir, state_bucket, state_prefix}` の JSON 配列 |
 | `skipped` | `"true"` if no env was dispatched and no workspace was deleted、`"false"` otherwise |
 | `skip_reason` | `skipped=true` 時の理由コード: `no_changes` (それ以外は空) |
 
 `failed_envs` が非空のときは `core.setFailed` も呼ばれる（既に成功した env の Run はキャンセルされない）。
 
 ---
+
+## GitHub Actions で terraform を動かす (`runner: github-actions`)
+
+Terraform Cloud を使わず、呼び出し側の job で terraform を動かすときのモードです。settings の読み込み・env の選び方 (`environments` / `labels` / `status`)・placeholder の展開・検査・変数の作り方は `tfc` と同じで、Terraform Cloud に送る代わりに env ごとに次を書き出します。
+
+| ファイル | 中身 |
+|---|---|
+| `<output_dir>/<env>/main.tf` | `tfc` と同じ root module (import block を含む) |
+| `<output_dir>/<env>/versions.tf` | `tfc` と同じ provider の制約と、空の `backend "gcs" {}` |
+| `<output_dir>/<env>/terraform.auto.tfvars` | `tfc` が workspace に送る terraform 変数と同じ値 (HCL)。秘密の値が入りうるので mode 0600 |
+
+output `rendered_envs` に env ごとの `project_id`・`service_account` (`terraform-<service>-<env>@<project_id>`)・`workload_identity_provider`・`labels`・`dir`・`state_bucket` (`<project_id>-tfstate`)・`state_prefix` を返します。呼び出し側は、その SA に成り代わって `terraform init -backend-config=bucket=<state_bucket> -backend-config=prefix=<state_prefix>` → `plan` → `apply` を動かします (state 用バケットは project-bootstrap の `create_state_bucket` で作れます)。
+
+- workspace の片付け (settings から消えた env の workspace の削除) と `firebase_platform.notifications` は Terraform Cloud の機能なので、このモードではしません (`notifications` があれば警告します)
+- `cloud_sql_secrets` の値は Action のログでは伏せますが、terraform の出力では伏せません。呼び出し側の job でも値を mask してください (`::add-mask::`)
+- Terraform Cloud から移るときは、各 workspace の state を `<state_bucket>/<state_prefix>/default.tfstate` に置いてから plan すると、資源のアドレスはそのまま引き継げます
+
+```yaml
+- id: render
+  uses: cilly-yllic/terraform-google-platform/actions/dispatch-firebase-platform@main
+  with:
+    runner: github-actions
+    service: my-app
+    environments: '["dev-001"]'
+    settings_path: service-repo/.infra/terraform.yml
+    bootstrap_project_number: "123456789012"
+    workload_identity_provider_id: github-actions
+    module_source: git::https://github.com/cilly-yllic/terraform-google-platform.git//modules/firebase-project-platform?ref=<tag>
+```
 
 ## Apply policy
 
