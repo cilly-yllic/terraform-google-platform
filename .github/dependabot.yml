@@ -19,6 +19,11 @@ updates:
     cooldown:
       default-days: 7
     open-pull-requests-limit: 5
+    # @types/node は実行環境（Action の node24・router の node:24）のメジャーに合わせる。
+    # 実行環境を上げるときに手で上げる（型だけ先に上げると、無い API が型の上で使えてしまう）
+    ignore:
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     labels:
       - dependencies
     commit-message:
