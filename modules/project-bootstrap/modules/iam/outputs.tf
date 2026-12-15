@@ -4,6 +4,11 @@ output "project_iam_members" {
 }
 
 output "wif_principal" {
-  description = "The Workload Identity Federation principal"
+  description = "The Terraform Cloud Workload Identity Federation principal (null when tfc_workspace_name is not set)"
   value       = local.wif_principal
+}
+
+output "github_wif_principals" {
+  description = "Map of GitHub Actions subject to Workload Identity Federation principal"
+  value       = local.github_principals
 }

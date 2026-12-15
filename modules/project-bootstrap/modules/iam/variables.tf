@@ -24,6 +24,19 @@ variable "workload_identity_pool_id" {
 }
 
 variable "tfc_workspace_name" {
-  description = "Terraform Cloud Workspace name for WIF binding"
+  description = "Terraform Cloud Workspace name for WIF binding. null skips the Terraform Cloud binding."
   type        = string
+  default     = null
+}
+
+variable "github_actions_subjects" {
+  description = "GitHub Actions OIDC subjects allowed to impersonate the Terraform SA"
+  type        = list(string)
+  default     = []
+}
+
+variable "github_actions_subject_attribute" {
+  description = "Workload Identity provider attribute that carries the GitHub OIDC subject"
+  type        = string
+  default     = "factory_subject"
 }

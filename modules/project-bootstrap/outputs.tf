@@ -34,6 +34,16 @@ output "project_iam_members" {
 }
 
 output "wif_principal" {
-  description = "The Workload Identity Federation principal used for the SA binding"
+  description = "The Terraform Cloud Workload Identity Federation principal used for the SA binding (null when tfc_workspace_name is not set)"
   value       = module.iam.wif_principal
+}
+
+output "github_wif_principals" {
+  description = "Map of GitHub Actions subject to the Workload Identity Federation principal bound to the Terraform SA"
+  value       = module.iam.github_wif_principals
+}
+
+output "state_bucket_name" {
+  description = "Name of the Terraform state bucket (null when create_state_bucket is false)"
+  value       = var.create_state_bucket ? google_storage_bucket.state[0].name : null
 }

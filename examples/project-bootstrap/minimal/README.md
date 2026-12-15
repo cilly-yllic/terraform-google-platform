@@ -32,6 +32,7 @@ module "project_factory" {
 | `project_name` | yes | GCP Project display name |
 | `billing_account_id` | yes | Billing Account ID |
 | `terraform_service_account_id` | yes | Terraform SA ID (≤ 30 chars) |
-| `tfc_workspace_name` | yes | TFC Workspace name for WIF impersonation |
+| `tfc_workspace_name` | one of | TFC Workspace name for WIF impersonation。`github_actions_subjects` と少なくとも一方が必要 |
+| `github_actions_subjects` | one of | terraform の SA に成り代われる GitHub Actions の OIDC の `sub`（例 `repo:OWNER/REPO:environment:prd`）|
 | `bootstrap_project_number` | yes | infra-bootstrap project の数値 project number (WIF principalSet 用) |
 | `org_id` / `folder_id` | one of | Organization ID または Folder ID。少なくとも一方が必要 (`folder_id` 優先) |
