@@ -5,7 +5,6 @@ import {
   validateStatePrefix,
   defaultStateBucket,
   validateEnvKeyForPath,
-  redactSource,
 } from "./index.js";
 
 describe("renderTfvars", () => {
@@ -55,18 +54,13 @@ describe("render input validation", () => {
   });
 });
 
-describe("validateEnvKeyForPath / redactSource", () => {
+describe("validateEnvKeyForPath", () => {
   it("allows simple env keys only", () => {
     expect(validateEnvKeyForPath("dev-001")).toBe("dev-001");
     expect(() => validateEnvKeyForPath("../x")).toThrow();
     expect(() => validateEnvKeyForPath("a/b")).toThrow();
     expect(() => validateEnvKeyForPath("Dev")).toThrow();
+    expect(() => validateEnvKeyForPath("dev_001")).toThrow();
   });
 
-  it("hides userinfo in a source URL", () => {
-    expect(redactSource("git::https://u:tok@github.com/o/r.git//m?ref=v1")).toBe(
-      "git::https://***@github.com/o/r.git//m?ref=v1",
-    );
-    expect(redactSource("git::https://github.com/o/r.git")).toBe("git::https://github.com/o/r.git");
-  });
 });

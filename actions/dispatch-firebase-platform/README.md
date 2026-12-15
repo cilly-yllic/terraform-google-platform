@@ -127,6 +127,8 @@ Terraform Cloud を使わず、呼び出し側の job で terraform を動かす
 output `rendered_envs` に env ごとの `project_id`・`service_account` (`terraform-<service>-<env>@<project_id>`)・`workload_identity_provider`・`labels`・`dir`・`state_bucket` (`<project_id>-tfstate`)・`state_prefix` を返します。呼び出し側は、その SA に成り代わって `terraform init -backend-config=bucket=<state_bucket> -backend-config=prefix=<state_prefix>` → `plan` → `apply` を動かします (state 用バケットは project-bootstrap の `create_state_bucket` で作れます)。
 
 - workspace の片付け (settings から消えた env の workspace の削除) と `firebase_platform.notifications` は Terraform Cloud の機能なので、このモードではしません (`notifications` があれば警告します)
+- env のキーは英小文字・数字・ハイフンだけ (書き出し先のフォルダー名にするため。プロジェクト ID `<service>-<env>` もこの文字しか使えない)
+- 書き出し先は、ほかの処理が同時に書き換えない作業場所 (CI の checkout) を前提にしています。`output_dir` の途中が symlink なら止めます
 - `cloud_sql_secrets` の値は Action のログでは伏せますが、terraform の出力では伏せません。呼び出し側の job でも値を mask してください (`::add-mask::`)
 - Terraform Cloud から移るときは、各 workspace の state を `<state_bucket>/<state_prefix>/default.tfstate` に置いてから plan すると、資源のアドレスはそのまま引き継げます
 

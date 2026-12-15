@@ -51965,16 +51965,16 @@ function validateOutputDir(dir) {
     }
     return d;
 }
-/** env のキーは書き出し先のフォルダー名になるので、1 つの安全な名前だけを許す */
+/**
+ * env のキーは書き出し先のフォルダー名になるので、1 つの安全な名前だけを許す。
+ * project_id は `<service>-<env>` で、GCP のプロジェクト ID は英小文字・数字・ハイフンだけなので、
+ * それ以外の文字のキーはもともと使えない (tfc でも project の作成・参照で失敗する)。
+ */
 function validateEnvKeyForPath(env) {
     if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(env)) {
         throw new Error(`env key ${JSON.stringify(env)} cannot be used as a folder name (lowercase letters, digits and '-' only)`);
     }
     return env;
-}
-/** module_source の userinfo (https://user:token@host) をログ用に伏せる */
-function redactSource(source) {
-    return source.replace(/(\/\/)[^/@\s]+@/, "$1***@");
 }
 
 ;// CONCATENATED MODULE: ./.ts-build/src/index.js
@@ -52362,6 +52362,8 @@ async function run() {
 }
 /**
  * runner=github-actions: env ごとに terraform の入力を書き出す (Terraform Cloud は使わない)。
+ * 書き出し先は、ほかの処理が同時に書き換えない信頼できる作業場所 (CI の checkout) が前提
+ * (symlink は確かめるが、確かめた後にフォルダーを差し替えられる競合までは防がない)。
  * 変数の作り方・検査・placeholder の展開は tfc と同じ関数を使う。
  * workspace の片付け (reconcile) と TFC の通知はしない (TFC の機能のため)。
  */
@@ -52369,6 +52371,12 @@ async function renderForGitHubActions(args) {
     const outputDir = validateOutputDir(getInput("output_dir") || "firebase-platform-render");
     const statePrefix = validateStatePrefix(getInput("state_prefix") || "firebase-platform");
     const moduleSource = getInput("module_source").trim();
+    if (args.targets.length === 0) {
+        setOutput("skipped", "true");
+        setOutput("skip_reason", "no_changes");
+        info("No envs to render.");
+        return;
+    }
     // module_source があれば Registry に問い合わせない (version の行も書かない)
     let envModuleVersionBase;
     if (moduleSource === "") {
@@ -52379,7 +52387,8 @@ async function renderForGitHubActions(args) {
         info(`Module version: ${envModuleVersionBase}`);
     }
     else {
-        info(`Module source: ${redactSource(moduleSource)} (module_version is ignored)`);
+        // source は資格情報を含みうるのでログに出さない
+        info("Module source: overridden by module_source (module_version is ignored)");
     }
     const workloadIdentityProvider = `projects/${args.bootstrapProjectNumber}/locations/global/workloadIdentityPools/${args.poolId}/providers/${args.providerId}`;
     const rendered = [];
@@ -52448,10 +52457,6 @@ async function renderForGitHubActions(args) {
         }
     }
     setOutput("rendered_envs", JSON.stringify(rendered));
-    if (rendered.length === 0 && failed.length === 0) {
-        setOutput("skipped", "true");
-        setOutput("skip_reason", "no_changes");
-    }
     setOutput("applied_envs", JSON.stringify(rendered.map((r) => r.env)));
     setOutput("failed_envs", JSON.stringify(failed));
     if (failed.length > 0) {

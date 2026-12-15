@@ -53,7 +53,6 @@ import {
   validateStatePrefix,
   validateOutputDir,
   validateEnvKeyForPath,
-  redactSource,
   type RenderedEnv,
 } from "../lib/render/index.js";
 import type { Settings } from "../lib/settings/index.js";
@@ -525,6 +524,8 @@ async function run(): Promise<void> {
 
 /**
  * runner=github-actions: env ごとに terraform の入力を書き出す (Terraform Cloud は使わない)。
+ * 書き出し先は、ほかの処理が同時に書き換えない信頼できる作業場所 (CI の checkout) が前提
+ * (symlink は確かめるが、確かめた後にフォルダーを差し替えられる競合までは防がない)。
  * 変数の作り方・検査・placeholder の展開は tfc と同じ関数を使う。
  * workspace の片付け (reconcile) と TFC の通知はしない (TFC の機能のため)。
  */
@@ -542,6 +543,13 @@ async function renderForGitHubActions(args: {
   const statePrefix = validateStatePrefix(core.getInput("state_prefix") || "firebase-platform");
   const moduleSource = core.getInput("module_source").trim();
 
+  if (args.targets.length === 0) {
+    core.setOutput("skipped", "true");
+    core.setOutput("skip_reason", "no_changes");
+    core.info("No envs to render.");
+    return;
+  }
+
   // module_source があれば Registry に問い合わせない (version の行も書かない)
   let envModuleVersionBase: string | undefined;
   if (moduleSource === "") {
@@ -551,7 +559,8 @@ async function renderForGitHubActions(args: {
     }
     core.info(`Module version: ${envModuleVersionBase}`);
   } else {
-    core.info(`Module source: ${redactSource(moduleSource)} (module_version is ignored)`);
+    // source は資格情報を含みうるのでログに出さない
+    core.info("Module source: overridden by module_source (module_version is ignored)");
   }
 
   const workloadIdentityProvider = `projects/${args.bootstrapProjectNumber}/locations/global/workloadIdentityPools/${args.poolId}/providers/${args.providerId}`;
@@ -635,10 +644,6 @@ async function renderForGitHubActions(args: {
   }
 
   core.setOutput("rendered_envs", JSON.stringify(rendered));
-  if (rendered.length === 0 && failed.length === 0) {
-    core.setOutput("skipped", "true");
-    core.setOutput("skip_reason", "no_changes");
-  }
   core.setOutput("applied_envs", JSON.stringify(rendered.map((r) => r.env)));
   core.setOutput("failed_envs", JSON.stringify(failed));
   if (failed.length > 0) {
