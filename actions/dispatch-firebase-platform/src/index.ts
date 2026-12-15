@@ -45,13 +45,15 @@ import {
   resolveModuleVersion,
 } from "../lib/registry/index.js";
 import { buildTarball } from "../lib/config-version/index.js";
-import { mkdir, writeFile } from "node:fs/promises";
+import { lstat, mkdir, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import {
   renderTfvars,
   defaultStateBucket,
   validateStatePrefix,
   validateOutputDir,
+  validateEnvKeyForPath,
+  redactSource,
   type RenderedEnv,
 } from "../lib/render/index.js";
 import type { Settings } from "../lib/settings/index.js";
@@ -549,7 +551,7 @@ async function renderForGitHubActions(args: {
     }
     core.info(`Module version: ${envModuleVersionBase}`);
   } else {
-    core.info(`Module source: ${moduleSource} (module_version is ignored)`);
+    core.info(`Module source: ${redactSource(moduleSource)} (module_version is ignored)`);
   }
 
   const workloadIdentityProvider = `projects/${args.bootstrapProjectNumber}/locations/global/workloadIdentityPools/${args.poolId}/providers/${args.providerId}`;
@@ -591,13 +593,28 @@ async function renderForGitHubActions(args: {
           : undefined,
         { moduleSource: moduleSource || undefined, gcsBackend: true },
       );
-      const dir = join(outputDir, env);
+      const dir = join(outputDir, validateEnvKeyForPath(env));
+      // output_dir の途中と env のフォルダーのどれも symlink でないこと (作る前と後に確かめる)
+      const segments = dir.split("/");
+      const checkSegments = async (allowMissing: boolean) => {
+        for (let i = 1; i <= segments.length; i++) {
+          await assertNoSymlink(segments.slice(0, i).join("/"), allowMissing);
+        }
+      };
+      await checkSegments(true);
       await mkdir(dir, { recursive: true });
-      for (const [name, content] of Object.entries(files)) {
-        await writeFile(join(dir, name), content);
+      await checkSegments(false);
+      // 前の実行のファイル (symlink を含む) は消してから新しく作る ('wx': 有れば失敗)。
+      // terraform.auto.tfvars は秘密の値 (Cloud SQL の password など) が入りうるので、持ち主だけが読める形で作る
+      const outputs: Array<[string, string, number]> = [
+        ...Object.entries(files).map(([name, content]): [string, string, number] => [name, content, 0o644]),
+        ["terraform.auto.tfvars", renderTfvars(tfVars), 0o600],
+      ];
+      for (const [name, content, mode] of outputs) {
+        const path = join(dir, name);
+        await rm(path, { force: true });
+        await writeFile(path, content, { flag: "wx", mode });
       }
-      // 秘密の値 (Cloud SQL の password など) が入りうるので、持ち主だけが読める形で書く
-      await writeFile(join(dir, "terraform.auto.tfvars"), renderTfvars(tfVars), { mode: 0o600 });
 
       rendered.push({
         env,
@@ -618,10 +635,28 @@ async function renderForGitHubActions(args: {
   }
 
   core.setOutput("rendered_envs", JSON.stringify(rendered));
+  if (rendered.length === 0 && failed.length === 0) {
+    core.setOutput("skipped", "true");
+    core.setOutput("skip_reason", "no_changes");
+  }
   core.setOutput("applied_envs", JSON.stringify(rendered.map((r) => r.env)));
   core.setOutput("failed_envs", JSON.stringify(failed));
   if (failed.length > 0) {
     core.setFailed(`Failed to render ${failed.length} env(s): ${failed.map((f) => f.env).join(", ")}`);
+  }
+}
+
+/** 書き出し先のフォルダーが symlink なら止める (ほかの場所に書かせない) */
+async function assertNoSymlink(path: string, allowMissing = false): Promise<void> {
+  let st;
+  try {
+    st = await lstat(path);
+  } catch (err) {
+    if (allowMissing && (err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  if (st.isSymbolicLink()) {
+    throw new Error(`${path} is a symbolic link; refusing to write rendered files through it`);
   }
 }
 

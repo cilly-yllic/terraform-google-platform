@@ -140,6 +140,12 @@ describe("buildTemplateFiles options (runner=github-actions)", () => {
   it("rejects a module source with quotes or newlines", () => {
     expect(() => buildTemplateFiles(undefined, { moduleSource: 'a"b' })).toThrow(/module_source/);
     expect(() => buildTemplateFiles(undefined, { moduleSource: "a\nb" })).toThrow(/module_source/);
+    expect(() => buildTemplateFiles(undefined, { moduleSource: "git::x?ref=${v}" })).toThrow(/module_source/);
+  });
+
+  it("inserts $-sequences in the source literally", () => {
+    const { "main.tf": main } = buildTemplateFiles(undefined, { moduleSource: "git::x?ref=a$&b$'c" });
+    expect(main).toContain('source = "git::x?ref=a$&b$\'c"');
   });
 
   it("adds an empty gcs backend block only when asked", () => {

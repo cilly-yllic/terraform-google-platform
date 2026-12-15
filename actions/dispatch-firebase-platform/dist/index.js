@@ -51696,10 +51696,11 @@ function buildTemplateFiles(moduleVersion, options = {}) {
     const moduleSource = options.moduleSource?.trim();
     let main;
     if (moduleSource) {
-        if (/["\n\r\\]/.test(moduleSource)) {
-            throw new Error(`module_source must not contain quotes, backslashes or newlines: ${JSON.stringify(moduleSource)}`);
+        if (/["\n\r\\]|\$\{|%\{/.test(moduleSource)) {
+            throw new Error("module_source must not contain quotes, backslashes, newlines, '${' or '%{'");
         }
-        main = MAIN_TF.replace(REGISTRY_SOURCE_LINE, `  source = ${JSON.stringify(moduleSource)}`).replace(`${VERSION_PLACEHOLDER}\n`, "");
+        const sourceLine = `  source = ${JSON.stringify(moduleSource)}`;
+        main = MAIN_TF.replace(REGISTRY_SOURCE_LINE, () => sourceLine).replace(`${VERSION_PLACEHOLDER}\n`, "");
     }
     else {
         const versionLine = moduleVersion
@@ -51963,6 +51964,17 @@ function validateOutputDir(dir) {
         throw new Error(`output_dir must be a relative path inside the workspace, got ${JSON.stringify(dir)}`);
     }
     return d;
+}
+/** env のキーは書き出し先のフォルダー名になるので、1 つの安全な名前だけを許す */
+function validateEnvKeyForPath(env) {
+    if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(env)) {
+        throw new Error(`env key ${JSON.stringify(env)} cannot be used as a folder name (lowercase letters, digits and '-' only)`);
+    }
+    return env;
+}
+/** module_source の userinfo (https://user:token@host) をログ用に伏せる */
+function redactSource(source) {
+    return source.replace(/(\/\/)[^/@\s]+@/, "$1***@");
 }
 
 ;// CONCATENATED MODULE: ./.ts-build/src/index.js
@@ -52367,7 +52379,7 @@ async function renderForGitHubActions(args) {
         info(`Module version: ${envModuleVersionBase}`);
     }
     else {
-        info(`Module source: ${moduleSource} (module_version is ignored)`);
+        info(`Module source: ${redactSource(moduleSource)} (module_version is ignored)`);
     }
     const workloadIdentityProvider = `projects/${args.bootstrapProjectNumber}/locations/global/workloadIdentityPools/${args.poolId}/providers/${args.providerId}`;
     const rendered = [];
@@ -52395,13 +52407,28 @@ async function renderForGitHubActions(args) {
             const files = buildTemplateFiles(moduleSource === ""
                 ? moduleVersionForSettings(envModuleVersionBase, usesCloudSqlMaintenanceWindow(firebasePlatform))
                 : undefined, { moduleSource: moduleSource || undefined, gcsBackend: true });
-            const dir = (0,external_node_path_namespaceObject.join)(outputDir, env);
+            const dir = (0,external_node_path_namespaceObject.join)(outputDir, validateEnvKeyForPath(env));
+            // output_dir の途中と env のフォルダーのどれも symlink でないこと (作る前と後に確かめる)
+            const segments = dir.split("/");
+            const checkSegments = async (allowMissing) => {
+                for (let i = 1; i <= segments.length; i++) {
+                    await assertNoSymlink(segments.slice(0, i).join("/"), allowMissing);
+                }
+            };
+            await checkSegments(true);
             await (0,promises_namespaceObject.mkdir)(dir, { recursive: true });
-            for (const [name, content] of Object.entries(files)) {
-                await (0,promises_namespaceObject.writeFile)((0,external_node_path_namespaceObject.join)(dir, name), content);
+            await checkSegments(false);
+            // 前の実行のファイル (symlink を含む) は消してから新しく作る ('wx': 有れば失敗)。
+            // terraform.auto.tfvars は秘密の値 (Cloud SQL の password など) が入りうるので、持ち主だけが読める形で作る
+            const outputs = [
+                ...Object.entries(files).map(([name, content]) => [name, content, 0o644]),
+                ["terraform.auto.tfvars", renderTfvars(tfVars), 0o600],
+            ];
+            for (const [name, content, mode] of outputs) {
+                const path = (0,external_node_path_namespaceObject.join)(dir, name);
+                await (0,promises_namespaceObject.rm)(path, { force: true });
+                await (0,promises_namespaceObject.writeFile)(path, content, { flag: "wx", mode });
             }
-            // 秘密の値 (Cloud SQL の password など) が入りうるので、持ち主だけが読める形で書く
-            await (0,promises_namespaceObject.writeFile)((0,external_node_path_namespaceObject.join)(dir, "terraform.auto.tfvars"), renderTfvars(tfVars), { mode: 0o600 });
             rendered.push({
                 env,
                 project_id: projectId,
@@ -52421,10 +52448,29 @@ async function renderForGitHubActions(args) {
         }
     }
     setOutput("rendered_envs", JSON.stringify(rendered));
+    if (rendered.length === 0 && failed.length === 0) {
+        setOutput("skipped", "true");
+        setOutput("skip_reason", "no_changes");
+    }
     setOutput("applied_envs", JSON.stringify(rendered.map((r) => r.env)));
     setOutput("failed_envs", JSON.stringify(failed));
     if (failed.length > 0) {
         setFailed(`Failed to render ${failed.length} env(s): ${failed.map((f) => f.env).join(", ")}`);
+    }
+}
+/** 書き出し先のフォルダーが symlink なら止める (ほかの場所に書かせない) */
+async function assertNoSymlink(path, allowMissing = false) {
+    let st;
+    try {
+        st = await (0,promises_namespaceObject.lstat)(path);
+    }
+    catch (err) {
+        if (allowMissing && err.code === "ENOENT")
+            return;
+        throw err;
+    }
+    if (st.isSymbolicLink()) {
+        throw new Error(`${path} is a symbolic link; refusing to write rendered files through it`);
     }
 }
 run();

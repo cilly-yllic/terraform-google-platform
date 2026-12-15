@@ -271,10 +271,11 @@ export function buildTemplateFiles(
   const moduleSource = options.moduleSource?.trim();
   let main: string;
   if (moduleSource) {
-    if (/["\n\r\\]/.test(moduleSource)) {
-      throw new Error(`module_source must not contain quotes, backslashes or newlines: ${JSON.stringify(moduleSource)}`);
+    if (/["\n\r\\]|\$\{|%\{/.test(moduleSource)) {
+      throw new Error("module_source must not contain quotes, backslashes, newlines, '${' or '%{'");
     }
-    main = MAIN_TF.replace(REGISTRY_SOURCE_LINE, `  source = ${JSON.stringify(moduleSource)}`).replace(
+    const sourceLine = `  source = ${JSON.stringify(moduleSource)}`;
+    main = MAIN_TF.replace(REGISTRY_SOURCE_LINE, () => sourceLine).replace(
       `${VERSION_PLACEHOLDER}\n`,
       "",
     );

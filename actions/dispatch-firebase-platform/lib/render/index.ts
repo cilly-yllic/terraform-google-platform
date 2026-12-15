@@ -58,3 +58,18 @@ export function validateOutputDir(dir: string): string {
   }
   return d;
 }
+
+/** env のキーは書き出し先のフォルダー名になるので、1 つの安全な名前だけを許す */
+export function validateEnvKeyForPath(env: string): string {
+  if (!/^[a-z0-9][a-z0-9-]{0,62}$/.test(env)) {
+    throw new Error(
+      `env key ${JSON.stringify(env)} cannot be used as a folder name (lowercase letters, digits and '-' only)`,
+    );
+  }
+  return env;
+}
+
+/** module_source の userinfo (https://user:token@host) をログ用に伏せる */
+export function redactSource(source: string): string {
+  return source.replace(/(\/\/)[^/@\s]+@/, "$1***@");
+}

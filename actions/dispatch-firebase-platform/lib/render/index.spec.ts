@@ -1,5 +1,12 @@
 import { describe, it, expect } from "vitest";
-import { renderTfvars, validateOutputDir, validateStatePrefix, defaultStateBucket } from "./index.js";
+import {
+  renderTfvars,
+  validateOutputDir,
+  validateStatePrefix,
+  defaultStateBucket,
+  validateEnvKeyForPath,
+  redactSource,
+} from "./index.js";
 
 describe("renderTfvars", () => {
   it("writes hcl values as-is and plain values as escaped strings, skipping env vars", () => {
@@ -45,5 +52,21 @@ describe("render input validation", () => {
 
   it("derives the state bucket from the project id", () => {
     expect(defaultStateBucket("svc-dev-001")).toBe("svc-dev-001-tfstate");
+  });
+});
+
+describe("validateEnvKeyForPath / redactSource", () => {
+  it("allows simple env keys only", () => {
+    expect(validateEnvKeyForPath("dev-001")).toBe("dev-001");
+    expect(() => validateEnvKeyForPath("../x")).toThrow();
+    expect(() => validateEnvKeyForPath("a/b")).toThrow();
+    expect(() => validateEnvKeyForPath("Dev")).toThrow();
+  });
+
+  it("hides userinfo in a source URL", () => {
+    expect(redactSource("git::https://u:tok@github.com/o/r.git//m?ref=v1")).toBe(
+      "git::https://***@github.com/o/r.git//m?ref=v1",
+    );
+    expect(redactSource("git::https://github.com/o/r.git")).toBe("git::https://github.com/o/r.git");
   });
 });
