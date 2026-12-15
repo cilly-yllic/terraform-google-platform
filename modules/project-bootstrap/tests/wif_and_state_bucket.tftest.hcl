@@ -590,3 +590,32 @@ run "rejects_plan_role_data_reader" {
 
   expect_failures = [var.plan_project_roles]
 }
+
+run "accepts_firebaserules_viewer" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/viewer", "roles/firebaserules.viewer"]
+  }
+
+  assert {
+    condition     = length(module.plan_iam[0].project_iam_members) == 2
+    error_message = "firebaserules.viewer が付いていない"
+  }
+}
+
+run "rejects_duplicate_plan_roles" {
+  command = plan
+
+  variables {
+    github_actions_subjects      = ["repo:OWNER/infra:environment:tf-prd"]
+    github_actions_plan_subjects = ["repo:OWNER/infra:environment:tf-prd-plan"]
+    plan_service_account_id      = "tfplan-svc-prd"
+    plan_project_roles           = ["roles/viewer", "roles/viewer"]
+  }
+
+  expect_failures = [var.plan_project_roles]
+}
