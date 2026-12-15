@@ -63,6 +63,8 @@ ENVIRONMENT VARIABLES (loaded from .env)
                                          allowed to impersonate a read-only
                                          plan SA (no approval needed for
                                          plan; run plan with -lock=false)
+    FACTORY_PLAN_STATE_PREFIX            Prefix (ending with /) the plan SA
+                                         may read in the state bucket
     TERRAFORM_PROJECT_FACTORY_PLAN_SA_ID Plan SA ID
                                          (default: <factory SA ID>-plan)
 

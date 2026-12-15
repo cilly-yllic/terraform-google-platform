@@ -85,6 +85,7 @@ run_dry_run() {
     "BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS|...with at least N newer versions (0 drops it; default: ${STATE_BUCKET_DEFAULT_NONCURRENT_VERSIONS})"
     "FACTORY_GITHUB_SUBJECTS|OIDC 'sub' values allowed to impersonate the Factory SA (required for github-actions)"
     "FACTORY_PLAN_GITHUB_SUBJECTS|OIDC 'sub' values allowed to impersonate the read-only plan SA (optional, github-actions only)"
+    "FACTORY_PLAN_STATE_PREFIX|Object prefix (ending with /) the plan SA may read in the state bucket (default: whole bucket)"
     "TERRAFORM_PROJECT_FACTORY_PLAN_SA_ID|Plan SA ID (default: \${TERRAFORM_PROJECT_FACTORY_SA_ID}-plan)"
     "GITHUB_OWNER|GitHub owner admitted by the GitHub WIF provider (default: owner of GITHUB_REPOSITORY)"
     "TERRAFORM_PROJECT_FACTORY_SA_DISPLAY_NAME|SA display name (default: Terraform Project Factory)"

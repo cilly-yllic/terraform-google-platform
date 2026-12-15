@@ -122,10 +122,12 @@ FACTORY_PLAN_GITHUB_SUBJECTS="repo:your-org/your-infra-repo:environment:plan"
 | 付けるもの | 範囲 |
 |---|---|
 | `roles/browser`・`roles/iam.securityReviewer`・`roles/serviceusage.serviceUsageViewer`・`roles/iam.serviceAccountViewer`・`roles/storage.bucketViewer` | `BOOTSTRAP_FOLDER_ID` の folder (無ければ org) |
-| `roles/storage.objectViewer` | state バケット |
+| `roles/storage.objectViewer` | state バケット。`FACTORY_PLAN_STATE_PREFIX` (例 `project-factory/`) を書くと、その prefix の下の読み取りと一覧だけ (IAM Conditions) |
 | `roles/iam.workloadIdentityUser` | `FACTORY_PLAN_GITHUB_SUBJECTS` の subject (Factory SA と同じ形。PR 系のイベントは拒否) |
 
-- データを読める `roles/viewer` は付けません。読めるのは設定 (メタデータ) と state だけです
+- データを読める `roles/viewer` は付けません。読めるのは設定 (メタデータ) と state だけです。ただし `roles/iam.securityReviewer` で、folder (または org) の中の IAM policy は全部読めます
+- 同じ state バケットにほかの state や控えを置くなら、`FACTORY_PLAN_STATE_PREFIX` で必ず絞ってください (state には秘密の値が入ることがあります)
+- plan 用 SA の ID を変えるときは、先に `FACTORY_PLAN_GITHUB_SUBJECTS` を空にして `apply` し (古い SA の成り代わりを外す)、それから ID を変えてください
 - state を書けないので、plan は `terraform plan -lock=false` で動かします。plan のファイル (`-out`) を apply の job に渡すと、その間に state が変わっていれば terraform が apply を断ります
 - plan の environment は承認なしにできますが、デプロイ元のブランチは絞ってください (state には請求アカウントの ID などが入ります)
 - `FACTORY_PLAN_GITHUB_SUBJECTS` を空に戻すと、次の `apply` で成り代わりの binding だけを外します (SA と role は残ります)

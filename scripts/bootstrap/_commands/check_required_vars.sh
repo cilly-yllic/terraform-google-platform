@@ -53,7 +53,12 @@ check_required_vars() {
       error "FACTORY_PLAN_GITHUB_SUBJECTS needs BOOTSTRAP_STATE_BUCKET (the plan SA reads state from it)."
     fi
     check_github_subjects FACTORY_PLAN_GITHUB_SUBJECTS false
+  fi
+  if [[ "${runner}" == "github-actions" ]]; then
     check_factory_plan_sa_id
+  fi
+  if [[ -n "${FACTORY_PLAN_STATE_PREFIX:-}" && ! "${FACTORY_PLAN_STATE_PREFIX}" =~ ^[A-Za-z0-9._/-]+/$ ]]; then
+    error "FACTORY_PLAN_STATE_PREFIX must be an object prefix ending with '/' (letters, digits, '.', '_', '-', '/'), e.g. project-factory/"
   fi
 
   if [[ -n "${BOOTSTRAP_STATE_BUCKET:-}" ]]; then
