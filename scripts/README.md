@@ -106,7 +106,7 @@ make bootstrap-state-bucket # -> scripts/bootstrap.sh state-bucket
 - uniform bucket-level access・公開の禁止 (public access prevention)
 - 版の履歴 (object versioning)。state を前の版に戻せます
 - soft delete: `BOOTSTRAP_STATE_BUCKET_SOFT_DELETE_DAYS` 日 (既定 30。`0` で無効、それ以外は 7〜90)
-- 古い版の片付け (lifecycle): 現行でない版を `BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS` 日 (既定 90) 経ったら、また新しい版が `BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS` (既定 20) を超えたら消します。現行の版は消しません。`0` にした条件は付けません
+- 古い版の片付け (lifecycle): 現行でない版のうち、`BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS` 日 (既定 90) 経ち、**かつ**新しい版が `BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS` (既定 20) 以上あるものを消します。両方を満たすまで残るので、短時間に apply が続いても戻したい版が消えません。現行の版は消しません。`0` にした条件は付けません (両方 `0` なら消しません)
 - IAM: 中身の読み書き (`roles/storage.objectAdmin`) を Factory SA にだけ付けます
 
 何度流しても同じ結果になります (既にあれば設定を合わせ直す)。lifecycle は毎回上の内容に置き換えるので、このバケット専用で使ってください。
@@ -245,8 +245,8 @@ scripts/bootstrap.sh --init=envrc
 | `BOOTSTRAP_STATE_BUCKET` | (なし) | 設定するとバケットを作る (`github-actions` では必須) |
 | `BOOTSTRAP_STATE_BUCKET_LOCATION` | `asia-northeast1` | 場所。作った後は変えられない |
 | `BOOTSTRAP_STATE_BUCKET_SOFT_DELETE_DAYS` | `30` | soft delete の日数 (`0` で無効、それ以外は 7〜90) |
-| `BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS` | `90` | 現行でない版を消すまでの日数 (`0` で消さない) |
-| `BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS` | `20` | 残す新しい版の数 (`0` で上限なし) |
+| `BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS` | `90` | 現行でない版を消すまでの日数 (`0` でこの条件を付けない) |
+| `BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS` | `20` | これ以上新しい版がある古い版を消す (`0` でこの条件を付けない)。日数と両方を満たしたものだけ消す |
 
 ### オプション (Budget)
 

@@ -78,12 +78,13 @@ ENVIRONMENT VARIABLES (loaded from .env)
     BOOTSTRAP_STATE_BUCKET_SOFT_DELETE_DAYS
                                          0 (disabled) or 7-90 (default: 30)
     BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS
-                                         Delete noncurrent versions after N
-                                         days; 0 keeps them (default: 90)
+                                         Noncurrent for at least N days
+                                         (default: 90; 0 drops this condition)
     BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS
-                                         Delete noncurrent versions with more
-                                         than N newer ones; 0 = no limit
-                                         (default: 20)
+                                         At least N newer versions exist
+                                         (default: 20; 0 drops this condition)
+                                         A noncurrent version is deleted only
+                                         when both conditions hold.
 
   Optional (Budget — created only when BUDGET_AMOUNT is set):
     BUDGET_AMOUNT                        Monthly budget amount (e.g. 1000).

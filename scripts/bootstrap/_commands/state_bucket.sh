@@ -6,9 +6,9 @@
 #   - アクセス: uniform bucket-level access (ACL を使わない)・公開の禁止 (public access prevention)
 #   - 版の履歴 (object versioning): state を前の版に戻せるようにする
 #   - 消したものを戻せる期間 (soft delete): BOOTSTRAP_STATE_BUCKET_SOFT_DELETE_DAYS (既定 30 日。0 で無効)
-#   - 古い版の片付け (lifecycle): 現行でない版を、BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS 日
-#     (既定 90) 経ったら・新しい版が BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS (既定 20) を
-#     超えたら消す。現行の版は消さない。0 を書いた条件は付けない
+#   - 古い版の片付け (lifecycle): 現行でない版のうち、BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS 日
+#     (既定 90) 経ち、**かつ** 新しい版が BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS (既定 20) 以上
+#     あるものを消す。現行の版は消さない。0 を書いた条件は付けない (両方 0 なら消さない)
 #   - IAM: 中身の読み書き (roles/storage.objectAdmin) を Factory SA にだけ付ける
 #
 # lifecycle はこのバケット専用の前提で、毎回上の内容に置き換える (手で足した規則は消える)。
@@ -39,15 +39,20 @@ state_bucket_exists() {
 state_bucket_lifecycle_json() {
   local days="${BOOTSTRAP_STATE_BUCKET_NONCURRENT_DAYS:-${STATE_BUCKET_DEFAULT_NONCURRENT_DAYS}}"
   local versions="${BOOTSTRAP_STATE_BUCKET_NONCURRENT_VERSIONS:-${STATE_BUCKET_DEFAULT_NONCURRENT_VERSIONS}}"
-  # bash 3.2 + set -u では空の配列の展開が unbound になるので、文字列で組み立てる。
-  local rules=""
+  # 両方の条件を 1 つの規則に入れる (同じ規則の条件は AND)。別々の規則にすると、短時間に
+  # apply が続いただけで古い版が消え、戻したい版が残らないことがある。0 にした条件は入れない。
+  local conditions=""
   if [[ "${days}" -gt 0 ]]; then
-    rules="{\"action\":{\"type\":\"Delete\"},\"condition\":{\"isLive\":false,\"daysSinceNoncurrentTime\":${days}}}"
+    conditions=",\"daysSinceNoncurrentTime\":${days}"
   fi
   if [[ "${versions}" -gt 0 ]]; then
-    [[ -n "${rules}" ]] && rules="${rules},"
-    rules="${rules}{\"action\":{\"type\":\"Delete\"},\"condition\":{\"isLive\":false,\"numNewerVersions\":${versions}}}"
+    conditions="${conditions},\"numNewerVersions\":${versions}"
   fi
+  if [[ -z "${conditions}" ]]; then
+    echo '{"rule":[]}'
+    return
+  fi
+  local rules="{\"action\":{\"type\":\"Delete\"},\"condition\":{\"isLive\":false${conditions}}}"
   echo "{\"rule\":[${rules}]}"
 }
 
