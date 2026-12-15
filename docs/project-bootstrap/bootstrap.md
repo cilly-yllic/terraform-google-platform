@@ -110,6 +110,28 @@ BOOTSTRAP_STATE_BUCKET="your-infra-bootstrap-tfstate"
 
 `make bootstrap-print-env` で、workflow に設定する値 (`GCP_WORKLOAD_IDENTITY_PROVIDER`・`GCP_FACTORY_SERVICE_ACCOUNT`・`BOOTSTRAP_STATE_BUCKET`) と、`google-github-actions/auth` と `backend "gcs"` の書き方の例が出ます。`make github-sync-apply` で、これらを消費側 repo の Secrets / Variables に同期できます。
 
+### 任意: plan を承認なしで回す (読み取り専用の plan 用 SA)
+
+Factory SA はプロジェクトを作れる強い SA なので、成り代われる job (environment) には承認者を付けるのが前提です。plan も同じ SA で動かすと、plan のたびに承認が要ります。`FACTORY_PLAN_GITHUB_SUBJECTS` を書くと、見るだけの SA (`<TERRAFORM_PROJECT_FACTORY_SA_ID>-plan`。`TERRAFORM_PROJECT_FACTORY_PLAN_SA_ID` で変えられる) を作り、plan の job はこちらで動かせます。承認は apply の job だけになります。
+
+```bash
+FACTORY_GITHUB_SUBJECTS="repo:your-org/your-infra-repo:environment:production"
+FACTORY_PLAN_GITHUB_SUBJECTS="repo:your-org/your-infra-repo:environment:plan"
+```
+
+| 付けるもの | 範囲 |
+|---|---|
+| `roles/browser`・`roles/iam.securityReviewer`・`roles/serviceusage.serviceUsageViewer`・`roles/iam.serviceAccountViewer`・`roles/storage.bucketViewer` | `BOOTSTRAP_FOLDER_ID` の folder (無ければ org) |
+| `roles/storage.objectViewer` | state バケット。`FACTORY_PLAN_STATE_PREFIX` (例 `project-factory/`) を書くと、その prefix の下の読み取りと一覧だけ (IAM Conditions) |
+| `roles/iam.workloadIdentityUser` | `FACTORY_PLAN_GITHUB_SUBJECTS` の subject (Factory SA と同じ形。PR 系のイベントは拒否) |
+
+- データを読める `roles/viewer` は付けません。読めるのは設定 (メタデータ) と state だけです。ただし `roles/iam.securityReviewer` で、folder (または org) の中の IAM policy は全部読めます
+- 同じ state バケットにほかの state や控えを置くなら、`FACTORY_PLAN_STATE_PREFIX` で必ず絞ってください (state には秘密の値が入ることがあります)。prefix での絞り込みは、一覧の条件 `storage.googleapis.com/objectListPrefix` を使います。terraform の gcs backend の `init`・`plan` で動くことは確かめていますが、Google の文書ではこの属性は Credential Access Boundaries 向けとされ、IAM Conditions での動きは保証されていません。確実に分けたいなら、plan に読ませる state だけを置く専用のバケットにしてください
+- plan 用 SA の ID を変えるときは、先に `FACTORY_PLAN_GITHUB_SUBJECTS` を空にして `apply` し (古い SA の成り代わりを外す)、それから ID を変えてください
+- state を書けないので、plan は `terraform plan -lock=false` で動かします。plan のファイル (`-out`) を apply の job に渡すと、その間に state が変わっていれば terraform が apply を断ります
+- plan の environment は承認なしにできますが、デプロイ元のブランチは絞ってください (state には請求アカウントの ID などが入ります)
+- `FACTORY_PLAN_GITHUB_SUBJECTS` を空に戻すと、次の `apply` で成り代わりの binding だけを外します (SA と role は残ります)
+
 この runner では Cloud Run router 拡張 (Terraform Cloud の通知の中継) は使えません。複数の apply を順につなぐときは、workflow の job の依存 (`needs`) などで行ってください。
 
 詳しい変数・成り代わりの絞り方・`tfc` から移る手順は [scripts/README.md](../../scripts/README.md#runner-誰が-terraform-を実行するか) を参照してください。

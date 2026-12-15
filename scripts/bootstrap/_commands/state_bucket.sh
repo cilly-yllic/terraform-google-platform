@@ -116,7 +116,7 @@ ensure_state_bucket() {
 
   gcloud storage buckets add-iam-policy-binding "${url}" \
     --member="serviceAccount:$(sa_email)" \
-    --role="roles/storage.objectAdmin" > /dev/null
+    --role="roles/storage.objectAdmin" --condition=None > /dev/null
   info "Granted roles/storage.objectAdmin on ${url} to $(sa_email)."
 }
 

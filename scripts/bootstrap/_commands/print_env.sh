@@ -38,6 +38,16 @@ print_env() {
       echo "#   ${subject}"
     done
     echo ""
+    if [[ -n "${FACTORY_PLAN_GITHUB_SUBJECTS:-}" ]]; then
+      echo "# Read-only plan SA (plan jobs; run terraform plan with -lock=false):"
+      echo "GCP_FACTORY_PLAN_SERVICE_ACCOUNT=$(plan_sa_email)"
+      echo "# Allowed subjects for the plan SA:"
+      # shellcheck disable=SC2086 # 空白区切りの一覧を意図して分割する
+      for subject in ${FACTORY_PLAN_GITHUB_SUBJECTS}; do
+        echo "#   ${subject}"
+      done
+      echo ""
+    fi
     echo "# Usage in workflow:"
     echo "#   permissions:"
     echo "#     id-token: write"
