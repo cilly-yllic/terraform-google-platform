@@ -45,6 +45,17 @@ import {
   resolveModuleVersion,
 } from "../lib/registry/index.js";
 import { buildTarball } from "../lib/config-version/index.js";
+import { lstat, mkdir, rm, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import {
+  renderTfvars,
+  defaultStateBucket,
+  validateStatePrefix,
+  validateOutputDir,
+  validateEnvKeyForPath,
+  type RenderedEnv,
+} from "../lib/render/index.js";
+import type { Settings } from "../lib/settings/index.js";
 
 async function run(): Promise<void> {
   try {
@@ -54,7 +65,14 @@ async function run(): Promise<void> {
     const service = core.getInput("service", { required: true });
     const environmentsInputRaw = core.getInput("environments");
     const settingsPath = core.getInput("settings_path");
-    const tfcOrg = core.getInput("tfc_org", { required: true });
+    // tfc (既定): Terraform Cloud に workspace・変数・run を作る。
+    // github-actions: Terraform Cloud を使わず、env ごとに terraform の入力 (main.tf・versions.tf・
+    // terraform.auto.tfvars) を output_dir に書き出すだけ。terraform は呼び出し側の job が動かす。
+    const runner = core.getInput("runner") || "tfc";
+    if (runner !== "tfc" && runner !== "github-actions") {
+      throw new Error(`runner must be "tfc" or "github-actions", got ${JSON.stringify(runner)}`);
+    }
+    const tfcOrg = core.getInput("tfc_org", { required: runner === "tfc" });
     const targetWorkspacePattern = core.getInput("target_workspace");
     const tfcProjectPattern = core.getInput("tfc_project_name");
     // 注: bootstrap_project_id input は WIF pool 等の文脈で残すが、per-env SA は
@@ -65,7 +83,7 @@ async function run(): Promise<void> {
     });
     const poolId = core.getInput("workload_identity_pool_id");
     const providerId = core.getInput("workload_identity_provider_id");
-    const tfcToken = core.getInput("tfc_token", { required: true });
+    const tfcToken = core.getInput("tfc_token", { required: runner === "tfc" });
     const applyPolicy = core.getInput("apply_policy");
     const enableWebhook =
       core.getInput("enable_webhook_notification") === "true";
@@ -82,7 +100,7 @@ async function run(): Promise<void> {
       core.getInput("cloud_sql_secrets"),
     );
 
-    core.setSecret(tfcToken);
+    if (tfcToken) core.setSecret(tfcToken);
     if (webhookSecret) core.setSecret(webhookSecret);
     // 注入する secret 値はログに出さないよう mask する。
     for (const v of Object.values(cloudSqlSecrets)) {
@@ -101,6 +119,7 @@ async function run(): Promise<void> {
     core.setOutput("run_urls", "{}");
     core.setOutput("workspace_ids", "{}");
     core.setOutput("workspace_names", "{}");
+    core.setOutput("rendered_envs", "[]");
 
     // -----------------------------------------------------------------------
     // 2. Parse settings.yml
@@ -131,6 +150,20 @@ async function run(): Promise<void> {
       core.info(`Target envs: ${targets.join(", ")}`);
     } else {
       core.info("No envs matched the filters.");
+    }
+
+    if (runner === "github-actions") {
+      await renderForGitHubActions({
+        settings,
+        service,
+        targets,
+        bootstrapProjectNumber,
+        poolId,
+        providerId,
+        moduleVersion,
+        cloudSqlSecrets,
+      });
+      return;
     }
 
     // -----------------------------------------------------------------------
@@ -486,6 +519,149 @@ async function run(): Promise<void> {
     } else {
       core.setFailed(String(error));
     }
+  }
+}
+
+/**
+ * runner=github-actions: env ごとに terraform の入力を書き出す (Terraform Cloud は使わない)。
+ * 書き出し先は、ほかの処理が同時に書き換えない信頼できる作業場所 (CI の checkout) が前提
+ * (symlink は確かめるが、確かめた後にフォルダーを差し替えられる競合までは防がない)。
+ * 変数の作り方・検査・placeholder の展開は tfc と同じ関数を使う。
+ * workspace の片付け (reconcile) と TFC の通知はしない (TFC の機能のため)。
+ */
+async function renderForGitHubActions(args: {
+  settings: Settings;
+  service: string;
+  targets: string[];
+  bootstrapProjectNumber: string;
+  poolId: string;
+  providerId: string;
+  moduleVersion: string;
+  cloudSqlSecrets: Record<string, string>;
+}): Promise<void> {
+  const outputDir = validateOutputDir(core.getInput("output_dir") || "firebase-platform-render");
+  const statePrefix = validateStatePrefix(core.getInput("state_prefix") || "firebase-platform");
+  const moduleSource = core.getInput("module_source").trim();
+
+  if (args.targets.length === 0) {
+    core.setOutput("skipped", "true");
+    core.setOutput("skip_reason", "no_changes");
+    core.info("No envs to render.");
+    return;
+  }
+
+  // module_source があれば Registry に問い合わせない (version の行も書かない)
+  let envModuleVersionBase: string | undefined;
+  if (moduleSource === "") {
+    envModuleVersionBase = await resolveModuleVersion(args.moduleVersion);
+    if (args.moduleVersion.trim() !== "") {
+      assertModuleVersionSupportsTemplate(envModuleVersionBase);
+    }
+    core.info(`Module version: ${envModuleVersionBase}`);
+  } else {
+    // source は資格情報を含みうるのでログに出さない
+    core.info("Module source: overridden by module_source (module_version is ignored)");
+  }
+
+  const workloadIdentityProvider = `projects/${args.bootstrapProjectNumber}/locations/global/workloadIdentityPools/${args.poolId}/providers/${args.providerId}`;
+  const rendered: RenderedEnv[] = [];
+  const failed: Array<{ env: string; error: string }> = [];
+
+  for (const env of args.targets) {
+    try {
+      const envEntry = extractEnvironment(args.settings, env);
+      if (envEntry.billing_account_id) core.setSecret(envEntry.billing_account_id);
+      const firebasePlatform = expandFirebasePlatformPlaceholders(
+        extractFirebasePlatform(args.settings, env),
+        {
+          service: args.settings.service,
+          env,
+          bootstrapProjectNumber: args.bootstrapProjectNumber,
+          externalSecrets: args.cloudSqlSecrets,
+        },
+      );
+      const projectId = `${args.service}-${env}`;
+      const saId = `terraform-${args.service}-${env}`;
+      if (saId.length > 30) {
+        throw new Error(
+          `service account id "${saId}" is ${saId.length} chars for env "${env}" (GCP limit is 30). Shorten the service name or env key.`,
+        );
+      }
+      const tfVars = buildTerraformVariables(projectId, firebasePlatform);
+      if (parseNotifications(firebasePlatform).length > 0) {
+        core.warning(
+          `[${env}] firebase_platform.notifications is a Terraform Cloud feature and is ignored with runner=github-actions.`,
+        );
+      }
+      const files = buildTemplateFiles(
+        moduleSource === ""
+          ? moduleVersionForSettings(
+              envModuleVersionBase as string,
+              usesCloudSqlMaintenanceWindow(firebasePlatform),
+            )
+          : undefined,
+        { moduleSource: moduleSource || undefined, gcsBackend: true },
+      );
+      const dir = join(outputDir, validateEnvKeyForPath(env));
+      // output_dir の途中と env のフォルダーのどれも symlink でないこと (作る前と後に確かめる)
+      const segments = dir.split("/");
+      const checkSegments = async (allowMissing: boolean) => {
+        for (let i = 1; i <= segments.length; i++) {
+          await assertNoSymlink(segments.slice(0, i).join("/"), allowMissing);
+        }
+      };
+      await checkSegments(true);
+      await mkdir(dir, { recursive: true });
+      await checkSegments(false);
+      // 前の実行のファイル (symlink を含む) は消してから新しく作る ('wx': 有れば失敗)。
+      // terraform.auto.tfvars は秘密の値 (Cloud SQL の password など) が入りうるので、持ち主だけが読める形で作る
+      const outputs: Array<[string, string, number]> = [
+        ...Object.entries(files).map(([name, content]): [string, string, number] => [name, content, 0o644]),
+        ["terraform.auto.tfvars", renderTfvars(tfVars), 0o600],
+      ];
+      for (const [name, content, mode] of outputs) {
+        const path = join(dir, name);
+        await rm(path, { force: true });
+        await writeFile(path, content, { flag: "wx", mode });
+      }
+
+      rendered.push({
+        env,
+        project_id: projectId,
+        service_account: `${saId}@${projectId}.iam.gserviceaccount.com`,
+        workload_identity_provider: workloadIdentityProvider,
+        labels: envEntry.labels,
+        dir,
+        state_bucket: defaultStateBucket(projectId),
+        state_prefix: statePrefix,
+      });
+      core.info(`[${env}] Rendered terraform inputs to ${dir}`);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      failed.push({ env, error: msg });
+      core.error(`[${env}] failed: ${msg}`);
+    }
+  }
+
+  core.setOutput("rendered_envs", JSON.stringify(rendered));
+  core.setOutput("applied_envs", JSON.stringify(rendered.map((r) => r.env)));
+  core.setOutput("failed_envs", JSON.stringify(failed));
+  if (failed.length > 0) {
+    core.setFailed(`Failed to render ${failed.length} env(s): ${failed.map((f) => f.env).join(", ")}`);
+  }
+}
+
+/** 書き出し先のフォルダーが symlink なら止める (ほかの場所に書かせない) */
+async function assertNoSymlink(path: string, allowMissing = false): Promise<void> {
+  let st;
+  try {
+    st = await lstat(path);
+  } catch (err) {
+    if (allowMissing && (err as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw err;
+  }
+  if (st.isSymbolicLink()) {
+    throw new Error(`${path} is a symbolic link; refusing to write rendered files through it`);
   }
 }
 

@@ -125,3 +125,33 @@ describe("buildTemplateFiles", () => {
     }
   });
 });
+
+describe("buildTemplateFiles options (runner=github-actions)", () => {
+  const src =
+    "git::https://github.com/example/terraform-google-platform.git//modules/firebase-project-platform?ref=v9.9.9";
+
+  it("replaces the module source and drops the version line", () => {
+    const { "main.tf": main } = buildTemplateFiles("1.2.3", { moduleSource: src });
+    expect(main).toContain(`source = ${JSON.stringify(src)}`);
+    expect(main).not.toContain("cilly-yllic/platform/google");
+    expect(main).not.toMatch(/^\s*version\s*=/m);
+  });
+
+  it("rejects a module source with quotes or newlines", () => {
+    expect(() => buildTemplateFiles(undefined, { moduleSource: 'a"b' })).toThrow(/module_source/);
+    expect(() => buildTemplateFiles(undefined, { moduleSource: "a\nb" })).toThrow(/module_source/);
+    expect(() => buildTemplateFiles(undefined, { moduleSource: "git::x?ref=${v}" })).toThrow(/module_source/);
+  });
+
+  it("inserts $-sequences in the source literally", () => {
+    const { "main.tf": main } = buildTemplateFiles(undefined, { moduleSource: "git::x?ref=a$&b$'c" });
+    expect(main).toContain('source = "git::x?ref=a$&b$\'c"');
+  });
+
+  it("adds an empty gcs backend block only when asked", () => {
+    expect(buildTemplateFiles(undefined)["versions.tf"]).not.toContain("backend");
+    expect(buildTemplateFiles(undefined, { gcsBackend: true })["versions.tf"]).toMatch(
+      /^  backend "gcs" \{\}$/m,
+    );
+  });
+});
