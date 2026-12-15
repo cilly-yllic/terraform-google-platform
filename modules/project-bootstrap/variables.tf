@@ -19,8 +19,100 @@ variable "terraform_service_account_id" {
 }
 
 variable "tfc_workspace_name" {
-  description = "Terraform Cloud Workspace name for direct WIF impersonation"
+  description = "Terraform Cloud Workspace name for direct WIF impersonation. Set to null when Terraform Cloud does not run Terraform (use github_actions_subjects instead). At least one of tfc_workspace_name or github_actions_subjects is required."
   type        = string
+  default     = null
+}
+
+variable "github_actions_subjects" {
+  description = <<-EOT
+    GitHub Actions OIDC subjects (the `sub` claim) allowed to impersonate the Terraform SA directly via WIF,
+    e.g. ["repo:OWNER/REPO:environment:prd"]. Requires a Workload Identity provider whose attribute mapping puts
+    the subject in `attribute.<github_actions_subject_attribute>` and maps pull_request events to "pull_request"
+    (scripts/bootstrap.sh with BOOTSTRAP_RUNNER=github-actions creates such a provider). Prefer environment
+    subjects protected by required reviewers / branch policies.
+  EOT
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition = alltrue([
+      for s in var.github_actions_subjects :
+      can(regex("^repo:", s)) && length(s) <= 127 && length(regexall("pull_request", s)) == 0
+    ])
+    error_message = "github_actions_subjects must start with \"repo:\", be at most 127 characters and must not contain \"pull_request\" (pull_request events are mapped to that literal and would let any PR job impersonate)."
+  }
+
+  validation {
+    condition     = length(distinct(var.github_actions_subjects)) == length(var.github_actions_subjects)
+    error_message = "github_actions_subjects must not contain duplicates."
+  }
+}
+
+variable "github_actions_subject_attribute" {
+  description = "Workload Identity provider attribute (without the `attribute.` prefix) that carries the GitHub OIDC subject. The default matches scripts/bootstrap.sh (github-actions runner)."
+  type        = string
+  default     = "factory_subject"
+
+  validation {
+    condition     = can(regex("^[a-z_][a-z0-9_]{0,99}$", var.github_actions_subject_attribute))
+    error_message = "github_actions_subject_attribute must be a valid custom attribute name (lowercase letters, digits and underscores)."
+  }
+}
+
+# ---------------------------------------------------------------------------
+# Terraform state bucket (optional)
+# ---------------------------------------------------------------------------
+
+variable "create_state_bucket" {
+  description = "Create a GCS bucket in the target project to hold the Terraform state of that project (versioning, uniform access, public access prevention, soft delete, lifecycle for noncurrent versions). The Terraform SA gets roles/storage.objectAdmin on it."
+  type        = bool
+  default     = false
+}
+
+variable "state_bucket_name" {
+  description = "Name of the state bucket. Defaults to \"<project_id>-tfstate\". Bucket names are global and cannot be changed later."
+  type        = string
+  default     = null
+}
+
+variable "state_bucket_location" {
+  description = "Location of the state bucket"
+  type        = string
+  default     = "asia-northeast1"
+}
+
+variable "state_bucket_soft_delete_days" {
+  description = "Soft delete retention of the state bucket in days (0 disables, otherwise 7-90)"
+  type        = number
+  default     = 30
+
+  validation {
+    condition     = var.state_bucket_soft_delete_days == 0 || (var.state_bucket_soft_delete_days >= 7 && var.state_bucket_soft_delete_days <= 90)
+    error_message = "state_bucket_soft_delete_days must be 0 or between 7 and 90."
+  }
+}
+
+variable "state_bucket_noncurrent_days" {
+  description = "Delete a noncurrent state version once it has been noncurrent this many days AND state_bucket_num_newer_versions newer versions exist. 0 (with state_bucket_num_newer_versions = 0) keeps every version."
+  type        = number
+  default     = 90
+
+  validation {
+    condition     = var.state_bucket_noncurrent_days >= 0
+    error_message = "state_bucket_noncurrent_days must be 0 or more."
+  }
+}
+
+variable "state_bucket_num_newer_versions" {
+  description = "See state_bucket_noncurrent_days. Both conditions must hold (AND) before a noncurrent version is deleted."
+  type        = number
+  default     = 20
+
+  validation {
+    condition     = var.state_bucket_num_newer_versions >= 0
+    error_message = "state_bucket_num_newer_versions must be 0 or more."
+  }
 }
 
 variable "labels" {
