@@ -1,6 +1,8 @@
 # shellcheck shell=bash
 # `apply` subcommand: 全ての bootstrap リソースを作成する (冪等)。
-# ENABLE_CLOUD_RUN_DEPLOY_SETUP=true なら Cloud Run deploy 用リソースも作る。
+# BOOTSTRAP_RUNNER で、TFC 用か GitHub Actions 用かの WIF provider を作り分ける。
+# BOOTSTRAP_STATE_BUCKET があれば state 用バケットも作る (github-actions では必須)。
+# ENABLE_CLOUD_RUN_DEPLOY_SETUP=true なら Cloud Run deploy 用リソースも作る (tfc のみ)。
 run_apply() {
   check_commands
   check_gcloud_auth
@@ -23,8 +25,18 @@ run_apply() {
   create_service_account
   grant_iam
   create_workload_identity_pool
-  create_workload_identity_provider
-  grant_wif_impersonation
+  if is_tfc_runner; then
+    create_workload_identity_provider
+    grant_wif_impersonation
+  else
+    # GitHub Actions が terraform を実行する。TFC の provider は作らない
+    # (既にあっても消さない。check が案内する)。
+    create_github_wif_provider
+    grant_factory_github_impersonation
+  fi
+  if [[ -n "${BOOTSTRAP_STATE_BUCKET:-}" ]]; then
+    ensure_state_bucket
+  fi
   create_budget
 
   if [[ "${ENABLE_CLOUD_RUN_DEPLOY_SETUP:-false}" == "true" ]]; then

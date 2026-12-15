@@ -97,6 +97,26 @@ TFC は `TFC_GCP_PROVIDER_AUDIENCE` 未設定時に `TFC_GCP_WORKLOAD_PROVIDER_N
 
 ---
 
+## GitHub Actions runner (`BOOTSTRAP_RUNNER=github-actions`)
+
+Terraform Cloud を使わない場合、上の Terraform Cloud 用 provider は作らず、GitHub Actions 用 provider (issuer `https://token.actions.githubusercontent.com`) を使います。
+
+- attribute mapping: `google.subject=assertion.sub`・`attribute.repository`・`attribute.repository_owner`・`attribute.ref`・`attribute.actor`・`attribute.workflow`、それに派生属性 `attribute.factory_subject`
+- attribute condition: `assertion.repository_owner == "<GITHUB_OWNER>"` (入口のゲート)
+- Factory SA への binding: `FACTORY_GITHUB_SUBJECTS` の subject ごとに `principalSet://iam.googleapis.com/projects/<number>/locations/global/workloadIdentityPools/<pool>/attribute.factory_subject/<sub>`
+
+### 派生属性 `factory_subject`
+
+```
+attribute.factory_subject = assertion.event_name.startsWith("pull_request") ? "pull_request" : assertion.sub
+```
+
+Factory SA に成り代われる job を、`sub` (例: `repo:<owner>/<repo>:environment:<name>`) で 1 つずつ指定するための属性です。`attribute.repository` で repo 全体に付けると、任意のブランチやワークフローから成り代われてしまうので使いません。
+
+environment を使う job は、PR から動いても `sub` が environment の形になり、`sub` だけでは PR のジョブと見分けられません。そこで PR 系のイベント (`pull_request`・`pull_request_target`・`pull_request_review`・`pull_request_review_comment`) の token では値を `pull_request` にし、どの binding にも当たらないようにしています。`pull_request` を含む subject は、スクリプトが設定の段階で拒否します。
+
+この属性は `BOOTSTRAP_RUNNER=github-actions` のときだけ足します (`tfc` の mapping は変えません)。
+
 ## 関連ドキュメント
 
 - [docs/bootstrap.md](../bootstrap.md) — bootstrap script の実行手順

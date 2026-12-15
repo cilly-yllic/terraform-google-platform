@@ -21,7 +21,8 @@ BOOTSTRAP_DIR="${SCRIPT_DIR}/bootstrap"
 #   2. _commands/_log.sh        - info / error
 #   3. _commands/*.sh           - 残りすべて (alphabetical)
 #   4. <subcommand>.sh          - run_apply / run_check / run_print_env /
-#                                 run_dry_run / run_init / show_help
+#                                 run_state_bucket / run_dry_run / run_init /
+#                                 show_help
 ###############################################################################
 
 # shellcheck source=bootstrap/_commands/_constants.sh
@@ -73,7 +74,7 @@ main() {
         do_init=true
         shift
         ;;
-      check|apply|print-env)
+      check|apply|print-env|state-bucket)
         subcommand="$1"
         shift
         ;;
@@ -126,6 +127,9 @@ main() {
       ;;
     print-env)
       run_print_env
+      ;;
+    state-bucket)
+      run_state_bucket
       ;;
     *)
       error "Unknown subcommand: ${subcommand}. Run '$0 --help' for usage."
