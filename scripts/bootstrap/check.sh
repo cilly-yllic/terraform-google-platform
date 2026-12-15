@@ -43,6 +43,11 @@ run_check() {
       info "GitHub WIF Provider $(github_provider_id) does not exist (will be created on apply)."
     fi
     info "Factory SA impersonation will be granted to: ${FACTORY_GITHUB_SUBJECTS}"
+    if [[ -n "${FACTORY_PLAN_GITHUB_SUBJECTS:-}" ]]; then
+      info "Read-only plan SA $(plan_sa_email) will be impersonable by: ${FACTORY_PLAN_GITHUB_SUBJECTS}"
+    elif project_exists && plan_sa_exists; then
+      info "Plan SA $(plan_sa_email) exists but FACTORY_PLAN_GITHUB_SUBJECTS is empty (its impersonation will be revoked on apply)."
+    fi
     # tfc から移ってきた場合、TFC 用の provider が残っていることがある。このスクリプトは消さない。
     local tfc_provider="${WORKLOAD_IDENTITY_PROVIDER_ID:-terraform-cloud}"
     if project_exists && pool_exists && gcloud iam workload-identity-pools providers describe "${tfc_provider}" \

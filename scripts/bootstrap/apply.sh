@@ -37,6 +37,10 @@ run_apply() {
   if [[ -n "${BOOTSTRAP_STATE_BUCKET:-}" ]]; then
     ensure_state_bucket
   fi
+  # 読み取り専用の plan 用 SA (任意。state バケットの後: バケットの読み取りを付けるため)
+  if ! is_tfc_runner; then
+    reconcile_factory_plan_sa
+  fi
   create_budget
 
   if [[ "${ENABLE_CLOUD_RUN_DEPLOY_SETUP:-false}" == "true" ]]; then

@@ -251,14 +251,48 @@ const VERSIONS_TF = `terraform {
 }
 `;
 
+export interface TemplateOptions {
+  /**
+   * module の source を差し替える (例: git::https://github.com/<owner>/<repo>.git//modules/firebase-project-platform?ref=v2.4.0)。
+   * 指定すると version の行は書かない (Registry 以外の source は version を取れない)。
+   */
+  moduleSource?: string;
+  /** versions.tf に `backend "gcs" {}` を書く (bucket・prefix は init の -backend-config で渡す)。 */
+  gcsBackend?: boolean;
+}
+
+const REGISTRY_SOURCE_LINE =
+  '  source = "cilly-yllic/platform/google//modules/firebase-project-platform"';
+
 export function buildTemplateFiles(
   moduleVersion: string | undefined,
+  options: TemplateOptions = {},
 ): Record<string, string> {
-  const versionLine = moduleVersion
-    ? `  version = ${JSON.stringify(moduleVersion)}`
-    : "";
+  const moduleSource = options.moduleSource?.trim();
+  let main: string;
+  if (moduleSource) {
+    if (/["\n\r\\]|\$\{|%\{/.test(moduleSource)) {
+      throw new Error("module_source must not contain quotes, backslashes, newlines, '${' or '%{'");
+    }
+    const sourceLine = `  source = ${JSON.stringify(moduleSource)}`;
+    main = MAIN_TF.replace(REGISTRY_SOURCE_LINE, () => sourceLine).replace(
+      `${VERSION_PLACEHOLDER}\n`,
+      "",
+    );
+  } else {
+    const versionLine = moduleVersion
+      ? `  version = ${JSON.stringify(moduleVersion)}`
+      : "";
+    main = MAIN_TF.replace(VERSION_PLACEHOLDER, versionLine);
+  }
+  const versions = options.gcsBackend
+    ? VERSIONS_TF.replace(
+        'terraform {\n  required_version = ">= 1.10.0"\n',
+        'terraform {\n  required_version = ">= 1.10.0"\n\n  backend "gcs" {}\n',
+      )
+    : VERSIONS_TF;
   return {
-    "main.tf": MAIN_TF.replace(VERSION_PLACEHOLDER, versionLine),
-    "versions.tf": VERSIONS_TF,
+    "main.tf": main,
+    "versions.tf": versions,
   };
 }
