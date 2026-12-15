@@ -40131,7 +40131,7 @@ function getIDToken(aud) {
  */
 
 //# sourceMappingURL=core.js.map
-;// CONCATENATED MODULE: ./lib/tfc/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/tfc/index.js
 const FETCH_TIMEOUT_MS = 30_000;
 const MAX_ERROR_BODY = 500;
 const TFC_BASE = "https://app.terraform.io";
@@ -50078,7 +50078,7 @@ function preprocess(fn, schema) {
     });
 }
 
-;// CONCATENATED MODULE: ./lib/settings/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/settings/index.js
 
 
 
@@ -50128,7 +50128,7 @@ function extractFirebasePlatform(settings, env) {
     return fp;
 }
 
-;// CONCATENATED MODULE: ./lib/dispatch/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/dispatch/index.js
 const BOOTSTRAP_PROJECT_NUMBER_TOKEN = "${BOOTSTRAP_PROJECT_NUMBER}";
 // UPPERCASE placeholder token (`${SOME_SECRET}`)。lowercase の yml-internal
 // (`${service}` / `${env}`) とは区別する命名規約に沿う。
@@ -51440,7 +51440,7 @@ function resolveProjectPropagationWaitMs(args) {
     return Math.floor(args.waitSeconds * 1000);
 }
 
-;// CONCATENATED MODULE: ./lib/templates/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/templates/index.js
 const VERSION_PLACEHOLDER = "##MODULE_VERSION_LINE##";
 const MAIN_TF = `module "firebase_platform" {
   source = "cilly-yllic/platform/google//modules/firebase-project-platform"
@@ -51701,7 +51701,7 @@ function buildTemplateFiles(moduleVersion) {
     };
 }
 
-;// CONCATENATED MODULE: ./lib/registry/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/registry/index.js
 // Terraform Registry から本プラットフォームモジュール
 // (`cilly-yllic/platform/google`) の最新版を解決する。
 //
@@ -51883,7 +51883,7 @@ const external_node_fs_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import
 const external_node_os_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:os");
 ;// CONCATENATED MODULE: external "node:path"
 const external_node_path_namespaceObject = __WEBPACK_EXTERNAL_createRequire(import.meta.url)("node:path");
-;// CONCATENATED MODULE: ./lib/config-version/index.ts
+;// CONCATENATED MODULE: ./.ts-build/lib/config-version/index.js
 
 
 
@@ -51908,7 +51908,7 @@ function buildTarball(files) {
     }
 }
 
-;// CONCATENATED MODULE: ./src/index.ts
+;// CONCATENATED MODULE: ./.ts-build/src/index.js
 
 
 

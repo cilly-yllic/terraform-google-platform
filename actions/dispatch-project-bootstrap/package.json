@@ -9,7 +9,7 @@
   },
   "main": "dist/index.js",
   "scripts": {
-    "build": "ncc build src/index.ts -o dist --source-map --license licenses.txt",
+    "build": "rm -rf .ts-build && tsc --outDir .ts-build --sourceMap false && ncc build .ts-build/src/index.js -o dist --source-map --license licenses.txt",
     "typecheck": "tsc --noEmit",
     "lint": "eslint 'src/**/*.ts' 'lib/**/*.ts'",
     "test": "vitest run"
@@ -23,7 +23,7 @@
   "devDependencies": {
     "@types/node": "^24.19.4",
     "@vercel/ncc": "^0.45.0",
-    "typescript": "^6.0.3",
+    "typescript": "^7.0.2",
     "vitest": "^5.1.2"
   }
 }
