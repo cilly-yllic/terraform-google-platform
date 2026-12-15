@@ -151,7 +151,7 @@ member: principalSet://.../attribute.{github_actions_subject_attribute}/{subject
 | 削除 | `force_destroy = false`。state が残っている間はバケットを消せない |
 | IAM | per-env SA に `roles/storage.objectAdmin` |
 
-モジュールの google provider の下限は 6.0 (もともと `google_project.deletion_policy` が 6.0 以降を必要としていたので、書いてある下限を実態に合わせた。`soft_delete_policy` は 5.22 以降)。
+モジュールの google provider の下限は 5.41 (もともと `google_project.deletion_policy` が 5.41 以降を必要としていたので、書いてある下限 5.0 を実態に合わせた。`soft_delete_policy` は 5.22 以降なので下限は変わらない。google 5.40.0 では validate が通らず、5.41.0 では通ることを確かめた)。
 
 ---
 
