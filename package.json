@@ -9,6 +9,6 @@
     "postinstall": "lefthook install || true"
   },
   "devDependencies": {
-    "lefthook": "^2.1.9"
+    "lefthook": "^2.3.2"
   }
 }
