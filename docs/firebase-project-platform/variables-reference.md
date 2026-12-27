@@ -408,12 +408,13 @@ List of Data Connect services (1 project に複数 service)。各 service は Gr
 | `deletion_protection` | `bool` | `false` | Destroy protection (同様に一致必須) |
 | `location` | `string` | `service.location` 流用 | Cloud SQL Instance region (同 instance_id 内で一致必須) |
 | `maintenance_window` | `object` | `null` | メンテナンスの時間帯 `{ day, hour, update_track }`。**UTC**。`day` は 1 (月) 〜 7 (日)、`hour` は 0〜23、`update_track` は任意で `canary` / `stable` / `week5`。省略時は Google が決めた時刻 (同 instance_id 内で一致必須。省略と指定の混在も不一致) |
+| `point_in_time_recovery` | `bool` | `false` | 時点を指定した復元 (PITR)。書き込みのログを残すので、その分のストレージの費用が増える (同様に一致必須)。v2.7.0 以降。dispatch Action は、`true` のとき v2.6.x 以前しか許さない版を止める (古い module は黙って捨てるため) |
 
 #### 共有 instance の挙動
 
 複数 service が同じ `instance_id` を指定すると、module 内部で **deduplicate** されて Cloud SQL Instance が 1 つだけ作成される (コスト最適化、月数千円〜の節約)。
 
-一貫性 validation: 同 `instance_id` を持つ entries 間で `tier` / `database_version` / `deletion_protection` / `location` / `maintenance_window` が全て一致する必要あり (不一致は plan-time precondition error)。
+一貫性 validation: 同 `instance_id` を持つ entries 間で `tier` / `database_version` / `deletion_protection` / `location` / `maintenance_window` / `point_in_time_recovery` が全て一致する必要あり (不一致は plan-time precondition error)。
 
 #### メンテナンスの時間帯
 

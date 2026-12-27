@@ -334,6 +334,8 @@ environments:
             maintenance_window:
               day: 7
               hour: 3
+            # 時点を指定した復元 (任意。既定 false)。共有 instance の全 entries で同じ値にする。
+            point_in_time_recovery: true
 
       # Cloud SQL user 許可ポリシー (任意)。users[].cloud_sql (CLOUD_IAM_USER) を
       # 付与できる project role を絞る。未指定なら default [owner]。env ごとに

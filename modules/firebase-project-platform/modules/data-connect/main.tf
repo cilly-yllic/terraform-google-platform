@@ -11,7 +11,7 @@
 #
 # 一貫性 validation (precondition):
 #   - 同 instance_id を持つ entries の tier / database_version /
-#     deletion_protection / location / maintenance_window が全て同じであること
+#     deletion_protection / location / maintenance_window / point_in_time_recovery が全て同じであること
 #     (Cloud SQL Instance は 1 つの設定で 1 つの region を持つため)
 # ---------------------------------------------------------------------------
 
@@ -30,7 +30,8 @@ locals {
         s.cloud_sql.location != "" ? s.cloud_sql.location :
         s.location != "" ? s.location : var.default_location
       )
-      cs_maintenance_window = s.cloud_sql.maintenance_window
+      cs_maintenance_window     = s.cloud_sql.maintenance_window
+      cs_point_in_time_recovery = s.cloud_sql.point_in_time_recovery
     }
   ]
 
@@ -40,11 +41,12 @@ locals {
   # 後段で同 instance_id の全 entries が同 properties を持っていることを precondition で check。
   cloud_sql_instances_map = {
     for s in local.services_list : s.cs_instance_id => {
-      tier                = s.cs_tier
-      database_version    = s.cs_database_version
-      deletion_protection = s.cs_deletion_protect
-      location            = s.cs_location
-      maintenance_window  = s.cs_maintenance_window
+      tier                   = s.cs_tier
+      database_version       = s.cs_database_version
+      deletion_protection    = s.cs_deletion_protect
+      location               = s.cs_location
+      maintenance_window     = s.cs_maintenance_window
+      point_in_time_recovery = s.cs_point_in_time_recovery
     }...
   }
 
@@ -99,6 +101,10 @@ resource "terraform_data" "validate_cloud_sql_instance_consistency" {
       condition     = length(distinct([for e in each.value : jsonencode(e.maintenance_window)])) <= 1
       error_message = "data_connect: Cloud SQL instance_id '${each.key}' has inconsistent maintenance_window across services. Set the same maintenance_window (or omit it) on every service sharing this instance."
     }
+    precondition {
+      condition     = length(distinct([for e in each.value : e.point_in_time_recovery])) <= 1
+      error_message = "data_connect: Cloud SQL instance_id '${each.key}' has inconsistent point_in_time_recovery across services. Set the same value on every service sharing this instance."
+    }
   }
 }
 
@@ -131,6 +137,9 @@ resource "google_sql_database_instance" "this" {
 
     backup_configuration {
       enabled = true
+      # 時点を指定した復元 (WAL を残す分、ストレージの費用が増える)。使わないときは引数を渡さない
+      # (既存の instance に差分を出さない)
+      point_in_time_recovery_enabled = each.value.point_in_time_recovery ? true : null
     }
 
     ip_configuration {

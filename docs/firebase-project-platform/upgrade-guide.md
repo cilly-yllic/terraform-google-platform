@@ -176,6 +176,31 @@ dispatch Action は、知っている key だけを terraform に渡す。Action
 
 ---
 
+## v2.7.0 (unreleased)
+
+### Features
+- `data_connect[].cloud_sql.point_in_time_recovery` (`bool`, default `false`): turns on Cloud SQL point-in-time recovery. Write-ahead logs are kept, which adds storage cost. Services sharing an `instance_id` must set the same value (plan-time precondition error otherwise).
+- Output `data_connect_cloud_sql_instances` gains `point_in_time_recovery`.
+
+### GitHub Actions
+- `dispatch-firebase-platform` rejects a non-boolean value. When it is `true`, the Action stops if the module version clearly allows only versions older than v2.7.0, and adds `>= 2.7.0` to a range constraint, because older modules drop the field without an error.
+
+### Upgrade notes
+- Opt-in. Omitting it (or `false`) passes nothing to the instance, so there is no resource diff.
+- Removing it later stops managing the setting. Check the result with `gcloud sql instances describe`.
+
+<details><summary>Ja</summary>
+
+- `data_connect[].cloud_sql.point_in_time_recovery`（`bool`、既定 `false`）: Cloud SQL の時点を指定した復元（PITR）を有効にする。書き込みのログを残すので、その分のストレージの費用が増える。同じ `instance_id` を共有する service は同じ値にする（違えば plan 時の precondition error）。
+- output `data_connect_cloud_sql_instances` に `point_in_time_recovery` を追加。
+- `dispatch-firebase-platform` は真偽値でない値を断る。`true` のときは、v2.7.0 より前しか許さないと明確に分かる版を止め、範囲の制約には `>= 2.7.0` を足す（古い module は黙って捨てるため）。
+- opt-in。書かない（または `false`）なら instance に何も渡さないので、資源の差分は出ない。
+- 後から消すと管理をやめるだけになる。`gcloud sql instances describe` で確かめる。
+
+</details>
+
+---
+
 ## v2.6.0 (2026-12-16)
 
 ### Features

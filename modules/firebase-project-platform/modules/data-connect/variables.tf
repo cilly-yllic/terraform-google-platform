@@ -29,6 +29,7 @@ variable "services" {
           day              = 必須 (1 = 月曜 〜 7 = 日曜、UTC)
           hour             = 必須 (0〜23、UTC)
           update_track     = optional ("canary" | "stable" | "week5"。省略時は API の既定)
+        point_in_time_recovery = optional (default false。時点を指定した復元。同様に instance 一貫性必須)
   EOT
   type = list(object({
     service_id = string
@@ -45,6 +46,7 @@ variable "services" {
         hour         = number
         update_track = optional(string)
       }))
+      point_in_time_recovery = optional(bool, false)
     })
   }))
   default = []

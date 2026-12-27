@@ -123,24 +123,37 @@ export const MIN_TEMPLATE_MODULE_VERSION = "2.2.0";
 // エラーにせず捨てる (時間帯が入らないまま apply が成功する) ので、使うときだけ求める。
 export const MIN_MAINTENANCE_WINDOW_MODULE_VERSION = "2.3.0";
 
+// data_connect[].cloud_sql.point_in_time_recovery を扱う module の最低版 (理由は上と同じ)。
+export const MIN_POINT_IN_TIME_RECOVERY_MODULE_VERSION = "2.7.0";
+
 /**
- * env の設定に合わせた module の版の制約 (root module の version に書く)。maintenance_window を使う env では、
- * v2.3.0 より前しか許さないと分かる制約 (自動で解決した厳密な版を含む) を止め、制約に `>= 2.3.0` を足す
- * (`~> 2.0` などの範囲でも 2.2.x が選ばれない。満たせなければ terraform init が止まり、黙って捨てない)。
+ * env の設定に合わせた module の版の制約 (root module の version に書く)。古い module が黙って捨てる項目を使う env では、
+ * その項目の最低版より前しか許さないと分かる制約 (自動で解決した厳密な版を含む) を止め、制約に下限 (例 `>= 2.3.0`) を足す
+ * (`~> 2.0` などの範囲でも古い版が選ばれない。満たせなければ terraform init が止まり、黙って捨てない)。
  */
-export function moduleVersionForSettings(resolved: string, usesMaintenanceWindow: boolean): string {
-  if (!usesMaintenanceWindow) return resolved;
+export function moduleVersionForSettings(
+  resolved: string,
+  usesMaintenanceWindow: boolean,
+  usesPointInTimeRecovery = false,
+): string {
+  // 両方を使うなら、新しい方の最低版だけを見れば足りる
+  const required = usesPointInTimeRecovery
+    ? { min: MIN_POINT_IN_TIME_RECOVERY_MODULE_VERSION, key: "point_in_time_recovery" }
+    : usesMaintenanceWindow
+      ? { min: MIN_MAINTENANCE_WINDOW_MODULE_VERSION, key: "maintenance_window" }
+      : null;
+  if (!required) return resolved;
   assertModuleVersionSupportsTemplate(
     resolved,
-    MIN_MAINTENANCE_WINDOW_MODULE_VERSION,
-    "data_connect[].cloud_sql.maintenance_window is set, and older modules drop it without an error",
+    required.min,
+    `data_connect[].cloud_sql.${required.key} is set, and older modules drop it without an error`,
   );
   // 厳密な版 (自動で解決した版・`2.3.0`・`=2.3.0-rc.1`) は上の確かめで足りる。下限を足すと pre-release を満たせなくなる。
-  // pre-release は既存の確かめと同じく本体の版で比べる (2.3.0-rc.N は maintenance_window を入れた後の版として通す)。
+  // pre-release は既存の確かめと同じく本体の版で比べる (2.3.0-rc.N は 2.3.0 の項目を入れた後の版として通す)。
   // `<= 2.3.0, != 2.3.0` のように節を合わせると 2.3.0 以上を許さない制約は止められないが、足した下限で
   // terraform init が満たせず止まる (黙って捨てることはない) ので、ここでは見ない。
   if (/^=?\s*v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(resolved.trim())) return resolved;
-  return `${resolved}, >= ${MIN_MAINTENANCE_WINDOW_MODULE_VERSION}`;
+  return `${resolved}, >= ${required.min}`;
 }
 
 const mainVersion = (v: string): string => v.replace(/^v/, "").split("-", 2)[0];
