@@ -163,4 +163,11 @@ describe("moduleVersionForSettings", () => {
   it("rejects a range that only allows versions older than 2.3.0", () => {
     expect(() => moduleVersionForSettings("~> 2.2.0", true)).toThrow(/requires 2\.3\.0 or later/);
   });
+
+  it("requires 2.7.0 when point_in_time_recovery is used, even together with maintenance_window", () => {
+    expect(() => moduleVersionForSettings("2.6.0", false, true)).toThrow(/requires 2\.7\.0 or later/);
+    expect(() => moduleVersionForSettings("~> 2.6.0", true, true)).toThrow(/requires 2\.7\.0 or later/);
+    expect(moduleVersionForSettings("2.7.0", true, true)).toBe("2.7.0");
+    expect(moduleVersionForSettings("~> 2.0", true, true)).toBe("~> 2.0, >= 2.7.0");
+  });
 });

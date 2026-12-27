@@ -3,7 +3,7 @@ import {
   loadFirebasePlatform,
   buildTerraformVariables,
 } from "./helpers.js";
-import { usesCloudSqlMaintenanceWindow } from "../lib/dispatch/index.js";
+import { usesCloudSqlMaintenanceWindow, usesCloudSqlPointInTimeRecovery } from "../lib/dispatch/index.js";
 
 // ---------------------------------------------------------------------------
 // 対象: lib/dispatch/index.ts の validateDataConnectEntry (data_connect[] の
@@ -78,5 +78,25 @@ describe("usesCloudSqlMaintenanceWindow", () => {
     expect(usesCloudSqlMaintenanceWindow(withWindow(undefined))).toBe(false);
     expect(usesCloudSqlMaintenanceWindow({})).toBe(false);
     expect(usesCloudSqlMaintenanceWindow({ data_connect: null })).toBe(false);
+  });
+});
+
+describe("data_connect[].cloud_sql.point_in_time_recovery", () => {
+  const withPitr = (point_in_time_recovery: unknown) => withWindow(undefined, { point_in_time_recovery });
+
+  it.each([[true], [false], [null], [undefined]])("accepts %j", (v) => {
+    expect(() => buildTerraformVariables("p", withPitr(v))).not.toThrow();
+  });
+
+  it.each([["true"], [1], [{ enabled: true }]])("rejects %j", (v) => {
+    expect(() => buildTerraformVariables("p", withPitr(v))).toThrow(
+      /data_connect\[0\]\.cloud_sql\.point_in_time_recovery \(service_id="main"\) must be true or false/,
+    );
+  });
+
+  it("counts as used only when some entry sets true", () => {
+    expect(usesCloudSqlPointInTimeRecovery(withPitr(true))).toBe(true);
+    expect(usesCloudSqlPointInTimeRecovery(withPitr(false))).toBe(false);
+    expect(usesCloudSqlPointInTimeRecovery({})).toBe(false);
   });
 });

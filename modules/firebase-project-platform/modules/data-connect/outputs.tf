@@ -23,6 +23,7 @@ output "cloud_sql_instances" {
         hour         = tonumber(mod.settings[0].maintenance_window[0].hour)
         update_track = tostring(mod.settings[0].maintenance_window[0].update_track)
       }
+      point_in_time_recovery = coalesce(mod.settings[0].backup_configuration[0].point_in_time_recovery_enabled, false)
     }
   })
 }

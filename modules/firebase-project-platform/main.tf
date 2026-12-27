@@ -171,6 +171,8 @@ locals {
           hour         = tonumber(s.cloud_sql.maintenance_window.hour)
           update_track = tostring(try(s.cloud_sql.maintenance_window.update_track, null))
         }
+        # 明示の null は省略と同じ (false)
+        point_in_time_recovery = try(s.cloud_sql.point_in_time_recovery, null) == null ? false : tobool(s.cloud_sql.point_in_time_recovery)
       }
     }
   ]

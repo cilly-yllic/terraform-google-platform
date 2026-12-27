@@ -50896,6 +50896,10 @@ function validateDataConnectEntry(index, entry) {
         throw new Error(`data_connect[${index}] (service_id="${serviceId}"): 'cloud_sql.database' is required and must be a non-empty string`);
     }
     validateMaintenanceWindow(`data_connect[${index}].cloud_sql.maintenance_window (service_id="${serviceId}")`, cs.maintenance_window);
+    const pitr = cs.point_in_time_recovery;
+    if (pitr !== undefined && pitr !== null && typeof pitr !== "boolean") {
+        throw new Error(`data_connect[${index}].cloud_sql.point_in_time_recovery (service_id="${serviceId}") must be true or false (got ${JSON.stringify(pitr)})`);
+    }
     // BUILT_IN Cloud SQL users (password ログイン用)。IAM 非連動なので name+password
     // だけを持つ。placeholder 展開は既に済んでいる前提で、未解決 (`${...}` 残り) を
     // fail-fast する (= cloud_sql_secrets の渡し忘れ / typo を平文 password 化しない)。
@@ -50958,6 +50962,13 @@ function usesCloudSqlMaintenanceWindow(firebasePlatform) {
         const w = s.cloud_sql.maintenance_window;
         return w !== undefined && w !== null;
     });
+}
+/** data_connect のどれかの entry が cloud_sql.point_in_time_recovery: true を持つか (v2.7.0 より前の module は黙って捨てる) */
+function usesCloudSqlPointInTimeRecovery(firebasePlatform) {
+    const dc = firebasePlatform["data_connect"];
+    if (!Array.isArray(dc))
+        return false;
+    return dc.some((s) => dispatch_isPlainObject(s) && dispatch_isPlainObject(s.cloud_sql) && s.cloud_sql.point_in_time_recovery === true);
 }
 function validateAppEntry(index, entry) {
     const name = entry.name;
@@ -51827,22 +51838,30 @@ const MIN_TEMPLATE_MODULE_VERSION = "2.2.0";
 // data_connect[].cloud_sql.maintenance_window を扱う module の最低版。これより前の module は
 // エラーにせず捨てる (時間帯が入らないまま apply が成功する) ので、使うときだけ求める。
 const MIN_MAINTENANCE_WINDOW_MODULE_VERSION = "2.3.0";
+// data_connect[].cloud_sql.point_in_time_recovery を扱う module の最低版 (理由は上と同じ)。
+const MIN_POINT_IN_TIME_RECOVERY_MODULE_VERSION = "2.7.0";
 /**
- * env の設定に合わせた module の版の制約 (root module の version に書く)。maintenance_window を使う env では、
- * v2.3.0 より前しか許さないと分かる制約 (自動で解決した厳密な版を含む) を止め、制約に `>= 2.3.0` を足す
- * (`~> 2.0` などの範囲でも 2.2.x が選ばれない。満たせなければ terraform init が止まり、黙って捨てない)。
+ * env の設定に合わせた module の版の制約 (root module の version に書く)。古い module が黙って捨てる項目を使う env では、
+ * その項目の最低版より前しか許さないと分かる制約 (自動で解決した厳密な版を含む) を止め、制約に下限 (例 `>= 2.3.0`) を足す
+ * (`~> 2.0` などの範囲でも古い版が選ばれない。満たせなければ terraform init が止まり、黙って捨てない)。
  */
-function moduleVersionForSettings(resolved, usesMaintenanceWindow) {
-    if (!usesMaintenanceWindow)
+function moduleVersionForSettings(resolved, usesMaintenanceWindow, usesPointInTimeRecovery = false) {
+    // 両方を使うなら、新しい方の最低版だけを見れば足りる
+    const required = usesPointInTimeRecovery
+        ? { min: MIN_POINT_IN_TIME_RECOVERY_MODULE_VERSION, key: "point_in_time_recovery" }
+        : usesMaintenanceWindow
+            ? { min: MIN_MAINTENANCE_WINDOW_MODULE_VERSION, key: "maintenance_window" }
+            : null;
+    if (!required)
         return resolved;
-    assertModuleVersionSupportsTemplate(resolved, MIN_MAINTENANCE_WINDOW_MODULE_VERSION, "data_connect[].cloud_sql.maintenance_window is set, and older modules drop it without an error");
+    assertModuleVersionSupportsTemplate(resolved, required.min, `data_connect[].cloud_sql.${required.key} is set, and older modules drop it without an error`);
     // 厳密な版 (自動で解決した版・`2.3.0`・`=2.3.0-rc.1`) は上の確かめで足りる。下限を足すと pre-release を満たせなくなる。
-    // pre-release は既存の確かめと同じく本体の版で比べる (2.3.0-rc.N は maintenance_window を入れた後の版として通す)。
+    // pre-release は既存の確かめと同じく本体の版で比べる (2.3.0-rc.N は 2.3.0 の項目を入れた後の版として通す)。
     // `<= 2.3.0, != 2.3.0` のように節を合わせると 2.3.0 以上を許さない制約は止められないが、足した下限で
     // terraform init が満たせず止まる (黙って捨てることはない) ので、ここでは見ない。
     if (/^=?\s*v?\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/.test(resolved.trim()))
         return resolved;
-    return `${resolved}, >= ${MIN_MAINTENANCE_WINDOW_MODULE_VERSION}`;
+    return `${resolved}, >= ${required.min}`;
 }
 const mainVersion = (v) => v.replace(/^v/, "").split("-", 2)[0];
 const padVersion = (segs) => [0, 1, 2].map((i) => segs[i] ?? 0).join(".");
@@ -52181,9 +52200,9 @@ async function run() {
                 info(`[${env}] project_id=${projectId}, sa=${saEmail}`);
                 // Variables (検査を含む)。workspace・通知を書き換える前に作り、設定の誤りではどれも変えずに止める。
                 const tfVars = buildTerraformVariables(projectId, firebasePlatform);
-                // maintenance_window は v2.3.0 より前の module が黙って捨てるので、使う env では
-                // 古い版を止め、module の版の制約にも下限を足す (範囲の制約でも 2.2.x を選ばせない)。
-                const envModuleVersion = moduleVersionForSettings(resolvedModuleVersion, usesCloudSqlMaintenanceWindow(firebasePlatform));
+                // maintenance_window は v2.3.0、point_in_time_recovery は v2.7.0 より前の module が黙って捨てるので、
+                // 使う env では古い版を止め、module の版の制約にも下限を足す (範囲の制約でも古い版を選ばせない)。
+                const envModuleVersion = moduleVersionForSettings(resolvedModuleVersion, usesCloudSqlMaintenanceWindow(firebasePlatform), usesCloudSqlPointInTimeRecovery(firebasePlatform));
                 // Mask the env's billing_account_id (defensive even though B doesn't use it)
                 if (envEntry.billing_account_id) {
                     core_setSecret(envEntry.billing_account_id);

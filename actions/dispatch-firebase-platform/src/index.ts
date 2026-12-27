@@ -26,6 +26,7 @@ import {
   resolveAutoApply,
   buildTerraformVariables,
   usesCloudSqlMaintenanceWindow,
+  usesCloudSqlPointInTimeRecovery,
   buildEnvVariables,
   buildRunMessage,
   parseLabelsInput,
@@ -279,11 +280,12 @@ async function run(): Promise<void> {
 
         // Variables (検査を含む)。workspace・通知を書き換える前に作り、設定の誤りではどれも変えずに止める。
         const tfVars = buildTerraformVariables(projectId, firebasePlatform);
-        // maintenance_window は v2.3.0 より前の module が黙って捨てるので、使う env では
-        // 古い版を止め、module の版の制約にも下限を足す (範囲の制約でも 2.2.x を選ばせない)。
+        // maintenance_window は v2.3.0、point_in_time_recovery は v2.7.0 より前の module が黙って捨てるので、
+        // 使う env では古い版を止め、module の版の制約にも下限を足す (範囲の制約でも古い版を選ばせない)。
         const envModuleVersion = moduleVersionForSettings(
           resolvedModuleVersion,
           usesCloudSqlMaintenanceWindow(firebasePlatform),
+          usesCloudSqlPointInTimeRecovery(firebasePlatform),
         );
 
         // Mask the env's billing_account_id (defensive even though B doesn't use it)

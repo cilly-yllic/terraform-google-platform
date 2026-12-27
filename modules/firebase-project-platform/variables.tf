@@ -384,6 +384,7 @@ variable "data_connect" {
           day               = 必須 (1 = 月曜 〜 7 = 日曜、UTC)
           hour              = 必須 (0〜23、UTC)
           update_track      = optional ("canary" | "stable" | "week5")
+        point_in_time_recovery = optional (default false。時点を指定した復元 (PITR)、同様に一致必須)
   EOT
   type        = any
   default     = null

@@ -989,6 +989,12 @@ function validateDataConnectEntry(
     `data_connect[${index}].cloud_sql.maintenance_window (service_id="${serviceId}")`,
     cs.maintenance_window,
   );
+  const pitr = cs.point_in_time_recovery;
+  if (pitr !== undefined && pitr !== null && typeof pitr !== "boolean") {
+    throw new Error(
+      `data_connect[${index}].cloud_sql.point_in_time_recovery (service_id="${serviceId}") must be true or false (got ${JSON.stringify(pitr)})`,
+    );
+  }
   // BUILT_IN Cloud SQL users (password ログイン用)。IAM 非連動なので name+password
   // だけを持つ。placeholder 展開は既に済んでいる前提で、未解決 (`${...}` 残り) を
   // fail-fast する (= cloud_sql_secrets の渡し忘れ / typo を平文 password 化しない)。
@@ -1070,6 +1076,15 @@ export function usesCloudSqlMaintenanceWindow(firebasePlatform: FirebasePlatform
     const w = s.cloud_sql.maintenance_window;
     return w !== undefined && w !== null;
   });
+}
+
+/** data_connect のどれかの entry が cloud_sql.point_in_time_recovery: true を持つか (v2.7.0 より前の module は黙って捨てる) */
+export function usesCloudSqlPointInTimeRecovery(firebasePlatform: FirebasePlatformConfig): boolean {
+  const dc = firebasePlatform["data_connect"];
+  if (!Array.isArray(dc)) return false;
+  return dc.some(
+    (s) => isPlainObject(s) && isPlainObject(s.cloud_sql) && s.cloud_sql.point_in_time_recovery === true,
+  );
 }
 
 function validateAppEntry(
